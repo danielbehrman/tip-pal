@@ -169,7 +169,11 @@ export default function DailyPage() {
           // reused as-is (plus locally-appended synthetic entries for rows the
           // loop just created) for everything downstream, so this range is
           // only ever fetched from the server once per load.
-          const existingDays = await fetchDoseLogDaysInRange(rangeStart, yesterday).catch((): DoseLogDay[] => [])
+          let existingFetchFailed = false
+          const existingDays = await fetchDoseLogDaysInRange(rangeStart, yesterday).catch((): DoseLogDay[] => {
+            existingFetchFailed = true
+            return []
+          })
           const existingDoseDates = new Set(existingDays.map(d => d.doseDate))
 
           for (let dDate = rangeStart; dDate <= yesterday; dDate = addDays(dDate, 1)) {
@@ -283,9 +287,15 @@ export default function DailyPage() {
           // existingDays already covers cycle_start_date..yesterday (plus the rows
           // the ensure loop just created, with empty checks) — reuse it rather than
           // refetching. Only the trailing MAX_BACK_DAYS are reachable from Today.
-          const earliestReachable = addDays(todayDateString(), -MAX_BACK_DAYS)
-          for (const entry of existingDays) {
-            if (entry.doseDate >= earliestReachable) finalPastDays.set(entry.doseDate, entry)
+          // If that fetch failed, existingDays holds only synthetic empty entries
+          // (the ensure RPC leaves real rows untouched), which would show a
+          // completed day as unchecked — leave pastDays empty instead so Today
+          // shows "No record for this day yet" until the next load.
+          if (!existingFetchFailed) {
+            const earliestReachable = addDays(todayDateString(), -MAX_BACK_DAYS)
+            for (const entry of existingDays) {
+              if (entry.doseDate >= earliestReachable) finalPastDays.set(entry.doseDate, entry)
+            }
           }
 
           if (gapFirstDate && gapLastDate) {
@@ -346,11 +356,10 @@ export default function DailyPage() {
         const anchor = treatmentAnchorRef.current
         if (!state || !anchor) return
         // checked_foods/completed_days must only ever reflect the live, editable
-        // anchor day. Navigating the Today tab's arrows also routes through this
-        // handler (to restore/cache what's shown), so without this guard, merely
-        // *viewing* a past day and closing the app there persists that day's
-        // (correctly, read-only) checked state as if it were today's in-progress
-        // state — the exact "yesterday prepopulated today" bug. Position
+        // anchor day. Today-tab navigation no longer routes through this handler
+        // (it's a local view offset in DailyView), but the guard stays as a
+        // backstop against ever persisting a non-anchor day's checks as today's
+        // in-progress state — the "yesterday prepopulated today" bug. Position
         // (week/day) itself is never written here either way — see below.
         if (state.currentWeek !== anchor.week || state.currentDay !== anchor.day) return
         saveCheckedState(state.checkedFoods, state.completedDays ?? {}).catch(() => {})
