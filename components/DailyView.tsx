@@ -1,8 +1,8 @@
 "use client"
 
 import { useState, type RefObject } from "react"
-import { ParsedSchedule, DoseState, DayRecord, FoodGroup, FoodProgress, ReactionRamp, RampDoseOverride } from "@/lib/types"
-import { getTotalTreatmentWeeks, calculateBufferFromProgress, getVisitIndex, applyCrossCategoryCredit, treatmentRampDone, todayDateString, addDays, formatDateOnly } from "@/lib/schedule"
+import { ParsedSchedule, DoseState, FoodGroup, FoodProgress, ReactionRamp, RampDoseOverride } from "@/lib/types"
+import { getTotalTreatmentWeeks, calculateBufferFromProgress, getVisitIndex, applyCrossCategoryCredit, treatmentRampDone, todayDateString, resolveDayView, dayNavBounds } from "@/lib/schedule"
 import { fetchDoseLogDaysInRange } from "@/lib/supabase"
 import MorningSection from "./MorningSection"
 import EveningSection from "./EveningSection"
@@ -18,8 +18,7 @@ interface DailyViewProps {
   appointmentDate: string | null
   fliesToAppointments: boolean
   familyName: string | null
-  completedPositions: Set<string>
-  dayRecords: Map<string, DayRecord>
+  pastDays: Map<string, DoseLogDay>
   treatmentAnchor: { week: number; day: number }
   bannerInfo:
     | { kind: "single"; date: string; foods: string[] }
@@ -77,8 +76,7 @@ export default function DailyView({
   appointmentDate,
   fliesToAppointments,
   familyName,
-  completedPositions,
-  dayRecords,
+  pastDays,
   treatmentAnchor,
   bannerInfo,
   foodGroups,
@@ -96,6 +94,8 @@ export default function DailyView({
   const [editingEntry, setEditingEntry] = useState<DoseLogDay | null>(null)
   const [editorLoading, setEditorLoading] = useState(false)
   const [editorError, setEditorError] = useState<string | null>(null)
+  // Calendar days from today: 0 = today, negative = past, +1 = upcoming preview.
+  const [viewOffset, setViewOffset] = useState(0)
   const { currentWeek, currentDay, checkedFoods, cycleStartDate } = doseState
 
   const totalTreatmentWeeks = getTotalTreatmentWeeks(schedule)
@@ -125,19 +125,6 @@ export default function DailyView({
     bufferResult.kind === "behind" ? `-${bufferResult.count}` :
     "—"
 
-  const viewSeq = (currentWeek - 1) * 7 + currentDay
-  const anchorSeq = (treatmentAnchor.week - 1) * 7 + treatmentAnchor.day
-  const isFutureDay = viewSeq > anchorSeq
-  const isCurrentTreatmentDay = viewSeq === anchorSeq
-  const isPastDay = viewSeq < anchorSeq
-
-  const posKey = `${currentWeek}-${currentDay}`
-  const record = dayRecords.get(posKey)
-  const projectedDate = new Date()
-  projectedDate.setDate(projectedDate.getDate() + (viewSeq - anchorSeq))
-  const isSkipped = record?.skipped === true
-  const dateLabel = formatDateLabel(projectedDate)
-  const isToday = viewSeq === anchorSeq && !isSkipped
 
   // Visit ring — minimum 10% arc when progress > 0 so it's always visible
   const visitIdx = getVisitIndex(visitNumber)
@@ -148,43 +135,34 @@ export default function DailyView({
   // Appointment bubble
   const daysToAppt = getDaysToAppointment(appointmentDate)
 
-  const tenDaysAgo = addDays(todayDateString(), -10)
-  // The left arrow navigates to viewSeq - 1. Its real calendar date follows
-  // the same today + (seq - anchorSeq) offset used for `projectedDate` above
-  // (this is a trailing 10 REAL calendar days bound, not a treatment-position
-  // count). Deliberately not using cycleStartDateForPosition/positionFromIndex
-  // here (as an earlier draft of this bound did) — cycleStartDateForPosition
-  // answers "what's the cycle start date if (week,day) were today," which is
-  // only correct for the actual treatment anchor; for any other position it
-  // silently ignores anchorSeq and produces the wrong date (verified by hand:
-  // it disables the arrow near "today" and re-enables it further into the
-  // past, the opposite of the intended bound).
-  const targetDate = addDays(todayDateString(), (viewSeq - 1) - anchorSeq)
-  const leftDisabled = targetDate < cycleStartDate || targetDate < tenDaysAgo
-  const rightDisabled = !completedPositions.has(posKey)
+  const today = todayDateString()
+  const view = resolveDayView(viewOffset, today, treatmentAnchor, pastDays, schedule)
+  const { leftDisabled, rightDisabled } = dayNavBounds(viewOffset, today, cycleStartDate)
+  const isFutureDay = view.kind === "upcoming"
+  const isCurrentTreatmentDay = view.kind === "today"
+  const isPastDay = view.kind === "past"
+  const isSkipped = view.kind === "past" && view.status === "treatment-missed"
+
+  // What the body renders. Today is live, editable state; a past day is a
+  // read-only snapshot of that date's dose_log row, shown against the
+  // schedule and treatment week it was actually dosed under (same as
+  // DayEditor/History); the upcoming preview is the next position, unchecked.
+  const pastEntry = view.kind === "past" ? view.entry : null
+  const viewSchedule = pastEntry?.scheduleSnapshot ?? schedule
+  const viewWeek = view.kind === "past" ? (pastEntry?.week ?? currentWeek) : view.week
+  const viewDay = view.kind === "past" ? (pastEntry?.day ?? currentDay) : view.day
+  const viewChecked = view.kind === "today" ? checkedFoods : (pastEntry?.checkedFoods ?? {})
+  // Per-food progress and ramp overrides describe *today's* doses — for any
+  // other day, fall back to the plain schedule dose for that day's week.
+  const viewFoodProgress = view.kind === "today" ? foodProgress : new Map<string, FoodProgress>()
+  const viewTreatmentOverrides = view.kind === "today" ? treatmentRampOverrides : new Map<string, RampDoseOverride>()
+  const viewMaintenanceOverrides = view.kind === "today" ? maintenanceRampOverrides : new Map<string, RampDoseOverride>()
 
   function handleNavigate(delta: number) {
-    onStateChange(prev => {
-      let nextDay = prev.currentDay + delta
-      let nextWeek = prev.currentWeek
-      if (nextDay > 7) { nextWeek += 1; nextDay = 1 }
-      else if (nextDay < 1) { nextWeek -= 1; nextDay = 7 }
-      if (nextWeek < 1) return prev
-      const nextSeq = (nextWeek - 1) * 7 + nextDay
-      const nextTargetDate = addDays(todayDateString(), nextSeq - anchorSeq)
-      if (nextTargetDate < prev.cycleStartDate) return prev
-      const completedDays = { ...(prev.completedDays ?? {}), [`${prev.currentWeek}-${prev.currentDay}`]: prev.checkedFoods }
-      const nextPosKey = `${nextWeek}-${nextDay}`
-      // A past day (anything but the live treatment anchor) is already logged —
-      // dose_log (via dayRecords) is the single source of truth for it, since
-      // History/DayEditor write there directly and never touch completedDays.
-      // completedDays only tracks this session's in-progress, not-yet-logged
-      // checkboxes for the current anchor day.
-      const restored = nextSeq === anchorSeq
-        ? (completedDays[nextPosKey] ?? {})
-        : (dayRecords.get(nextPosKey)?.checkedFoods ?? completedDays[nextPosKey] ?? {})
-      return { ...prev, currentWeek: nextWeek, currentDay: nextDay, checkedFoods: restored, completedDays }
-    })
+    if (delta < 0 && leftDisabled) return
+    if (delta > 0 && rightDisabled) return
+    setEditorError(null)
+    setViewOffset(o => o + delta)
   }
 
   function handleCheck(key: string, val: boolean) {
@@ -342,13 +320,13 @@ export default function DailyView({
           className="text-center"
           disabled={!isPastDay || editorLoading}
           onClick={async () => {
+            if (view.kind !== "past") return
             setEditorError(null)
             setEditorLoading(true)
             try {
-              // Same source of truth as the displayed `dateLabel` above, so the
-              // fetched entry always matches the day actually being viewed.
-              const dateStr = formatDateOnly(projectedDate)
-              const [day] = await fetchDoseLogDaysInRange(dateStr, dateStr)
+              // Same dose_date the body is showing — label, checks and editor
+              // all resolve the same row.
+              const [day] = await fetchDoseLogDaysInRange(view.date, view.date)
               if (day) setEditingEntry(day)
               else setEditorError("Couldn't load that day — please try again")
             } catch {
@@ -359,13 +337,20 @@ export default function DailyView({
           }}
         >
           <p className="font-medium" style={{ fontSize: 13, color: "var(--color-text-primary)" }}>
-            {isSkipped ? "Skipped" : dateLabel}
+            {view.kind === "upcoming"
+              ? "Upcoming"
+              : formatDateLabel(new Date(view.date + "T00:00:00"))}
           </p>
-          {isToday && (
+          {view.kind === "today" && (
             <p style={{ fontSize: 11, color: "var(--color-text-secondary)" }}>Today</p>
           )}
+          {view.kind === "upcoming" && (
+            <p style={{ fontSize: 11, color: "var(--color-text-secondary)" }}>Week {view.week} · Day {view.day}</p>
+          )}
           {isPastDay && (
-            <p style={{ fontSize: 10, color: "var(--color-primary-mid)" }}>{editorLoading ? "Loading…" : "Tap to edit"}</p>
+            <p style={{ fontSize: 10, color: "var(--color-primary-mid)" }}>
+              {editorLoading ? "Loading…" : isSkipped ? "Skipped · Tap to edit" : "Tap to edit"}
+            </p>
           )}
           {editorError && <p style={{ fontSize: 10, color: "#dc2626" }}>{editorError}</p>}
         </button>
@@ -448,30 +433,38 @@ export default function DailyView({
             </Link>
           </div>
         ) : (
-          <>
-            <MorningSection
-              schedule={schedule}
-              currentDay={currentDay}
-              checkedFoods={checkedFoods}
-              onCheck={handleCheck}
-              isFutureDay={isFutureDay}
-              isPastDay={isPastDay}
-              foodGroups={foodGroups}
-              maintenanceRampOverrides={maintenanceRampOverrides}
-            />
-            <EveningSection
-              schedule={schedule}
-              currentWeek={currentWeek}
-              checkedFoods={checkedFoods}
-              onCheck={handleCheck}
-              isFutureDay={isFutureDay}
-              isPastDay={isPastDay}
-              isCurrentTreatmentDay={isCurrentTreatmentDay}
-              isSkipped={isSkipped}
-              foodProgress={foodProgress}
-              treatmentRampOverrides={treatmentRampOverrides}
-            />
-          </>
+          view.kind === "past" && !pastEntry ? (
+            <div className="px-4 py-3 rounded-xl" style={{ background: "var(--color-bg-secondary)" }}>
+              <p className="text-sm" style={{ color: "var(--color-text-secondary)" }}>
+                No record for this day yet — reopen the app to load it.
+              </p>
+            </div>
+          ) : (
+            <>
+              <MorningSection
+                schedule={viewSchedule}
+                currentDay={viewDay}
+                checkedFoods={viewChecked}
+                onCheck={handleCheck}
+                isFutureDay={isFutureDay}
+                isPastDay={isPastDay}
+                foodGroups={foodGroups}
+                maintenanceRampOverrides={viewMaintenanceOverrides}
+              />
+              <EveningSection
+                schedule={viewSchedule}
+                currentWeek={viewWeek}
+                checkedFoods={viewChecked}
+                onCheck={handleCheck}
+                isFutureDay={isFutureDay}
+                isPastDay={isPastDay}
+                isCurrentTreatmentDay={isCurrentTreatmentDay}
+                isSkipped={isSkipped}
+                foodProgress={viewFoodProgress}
+                treatmentRampOverrides={viewTreatmentOverrides}
+              />
+            </>
+          )
         )}
       </div>
 

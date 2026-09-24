@@ -2,14 +2,12 @@
 
 import { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
-import { ParsedSchedule, DoseState, DayRecord, FoodGroup, FoodProgress, ReactionRamp, DoseLogDay } from "@/lib/types"
+import { ParsedSchedule, DoseState, FoodGroup, FoodProgress, ReactionRamp, DoseLogDay } from "@/lib/types"
 import {
   fetchSchedule,
   fetchDoseState,
   saveDoseState,
   saveCheckedState,
-  fetchCompletedPositions,
-  fetchDayRecords,
   fetchDoseLogDaysInRange,
   fetchAppointmentDate,
   fetchFliesToAppointments,
@@ -30,7 +28,7 @@ import {
   markRampFinalized,
   upsertCheckedFood,
 } from "@/lib/supabase"
-import { todayDateString, addDays, formatDateOnly, getTreatmentFoodsForWeek, getGlobalPosition, getRampOverrides, positionFromIndex, MS_PER_DAY, finalizeDayRamp, recomputeFoodProgressFromHistory } from "@/lib/schedule"
+import { todayDateString, addDays, formatDateOnly, getTreatmentFoodsForWeek, getGlobalPosition, getRampOverrides, positionFromIndex, MS_PER_DAY, finalizeDayRamp, recomputeFoodProgressFromHistory, MAX_BACK_DAYS } from "@/lib/schedule"
 import DailyView from "@/components/DailyView"
 
 type BannerInfo =
@@ -46,8 +44,9 @@ export default function DailyPage() {
   const [appointmentDate, setAppointmentDate] = useState<string | null>(null)
   const [fliesToAppointments, setFliesToAppointments] = useState(false)
   const [familyName, setFamilyName] = useState<string | null>(null)
-  const [completedPositions, setCompletedPositions] = useState<Set<string>>(new Set())
-  const [dayRecords, setDayRecords] = useState<Map<string, DayRecord>>(new Map())
+  // Past days the Today tab can step back to, keyed by dose_date (never by
+  // week/day — two calendar days can share a position after a skipped day).
+  const [pastDays, setPastDays] = useState<Map<string, DoseLogDay>>(new Map())
   const [bannerInfo, setBannerInfo] = useState<BannerInfo>(null)
   const [foodGroups, setFoodGroups] = useState<FoodGroup[]>([])
   const [visitNumber, setVisitNumber] = useState<string | null>(null)
@@ -88,12 +87,10 @@ export default function DailyPage() {
           router.replace("/setup")
           return
         }
-        const [ds, apptDate, name, positions, records, groups, vNum, rawProgress, photoUrl, rawRamp, flies, todayLog] = await Promise.all([
+        const [ds, apptDate, name, groups, vNum, rawProgress, photoUrl, rawRamp, flies, todayLog] = await Promise.all([
           fetchDoseState(),
           fetchAppointmentDate().catch(() => null),
           fetchFamilyName().catch(() => null),
-          fetchCompletedPositions().catch(() => new Set<string>()),
-          fetchDayRecords().catch(() => new Map<string, DayRecord>()),
           fetchFoodGroups().catch(() => []),
           fetchVisitNumber().catch(() => null),
           fetchFoodProgress().catch(() => new Map<string, FoodProgress>()),
@@ -148,8 +145,7 @@ export default function DailyPage() {
           checkedFoods: todayLog[0]?.checkedFoods ?? {},
         }
 
-        let finalDayRecords = records
-        let finalCompletedPositions = positions
+        const finalPastDays = new Map<string, DoseLogDay>()
         let banner: BannerInfo = null
 
         // Nightly finalization: ensure every calendar day from cycle_start_date
@@ -284,17 +280,13 @@ export default function DailyPage() {
             // fetched at the top of this effect; next load retries.
           }
 
-          const nextDayRecords = new Map(finalDayRecords)
-          const nextCompletedPositions = new Set(finalCompletedPositions)
+          // existingDays already covers cycle_start_date..yesterday (plus the rows
+          // the ensure loop just created, with empty checks) — reuse it rather than
+          // refetching. Only the trailing MAX_BACK_DAYS are reachable from Today.
+          const earliestReachable = addDays(todayDateString(), -MAX_BACK_DAYS)
           for (const entry of existingDays) {
-            const posKey = `${entry.week}-${entry.day}`
-            const isSkippedEntry = getTreatmentFoodsForWeek(s, entry.week).length > 0 &&
-              getTreatmentFoodsForWeek(s, entry.week).every(({ food }) => !entry.checkedFoods[`evening-${food.name}`])
-            nextDayRecords.set(posKey, { date: entry.doseDate, skipped: isSkippedEntry, checkedFoods: entry.checkedFoods })
-            nextCompletedPositions.add(posKey)
+            if (entry.doseDate >= earliestReachable) finalPastDays.set(entry.doseDate, entry)
           }
-          finalDayRecords = nextDayRecords
-          finalCompletedPositions = nextCompletedPositions
 
           if (gapFirstDate && gapLastDate) {
             banner = gapFirstDate === gapLastDate
@@ -321,8 +313,7 @@ export default function DailyPage() {
         setAppointmentDate(apptDate)
         setFliesToAppointments(flies)
         setFamilyName(name)
-        setCompletedPositions(finalCompletedPositions)
-        setDayRecords(finalDayRecords)
+        setPastDays(finalPastDays)
         setFoodGroups(groups)
         setVisitNumber(vNum)
         setChildPhotoUrl(photoUrl)
@@ -399,8 +390,7 @@ export default function DailyPage() {
       appointmentDate={appointmentDate}
       fliesToAppointments={fliesToAppointments}
       familyName={familyName}
-      completedPositions={completedPositions}
-      dayRecords={dayRecords}
+      pastDays={pastDays}
       treatmentAnchor={treatmentAnchor}
       bannerInfo={bannerInfo}
       foodGroups={foodGroups}

@@ -1,5 +1,5 @@
 import { createClient, SupabaseClient, Session } from "@supabase/supabase-js"
-import { ParsedSchedule, DoseState, DoseLogDay, DayRecord, FoodGroup, FoodProgress, ReactionRamp, PreviousRamp } from "./types"
+import { ParsedSchedule, DoseState, DoseLogDay, FoodGroup, FoodProgress, ReactionRamp, PreviousRamp } from "./types"
 import { getCalendarPosition, todayDateString } from "./schedule"
 
 // Captured at module evaluation time so Turbopack can inline them as literals
@@ -229,43 +229,6 @@ export async function saveFliesToAppointments(value: boolean): Promise<void> {
     .update({ flies_to_appointments: value })
     .eq("id", familyId)
   if (error) throw error
-}
-
-export async function fetchCompletedPositions(): Promise<Set<string>> {
-  const familyId = await getFamilyId()
-  const { data, error } = await getClient()
-    .from("dose_log")
-    .select("week, day")
-    .eq("family_id", familyId)
-    .eq("session", "day")
-  if (error) throw error
-  const set = new Set<string>()
-  for (const row of data ?? []) {
-    set.add(`${row.week as number}-${row.day as number}`)
-  }
-  return set
-}
-
-export async function fetchDayRecords(): Promise<Map<string, DayRecord>> {
-  const familyId = await getFamilyId()
-  const { data, error } = await getClient()
-    .from("dose_log")
-    .select("week, day, dose_date, is_skipped, checked_foods")
-    .eq("family_id", familyId)
-    .eq("session", "day")
-    .order("dose_date", { ascending: true })
-  if (error) throw error
-  const map = new Map<string, DayRecord>()
-  for (const row of data ?? []) {
-    // ascending order: last row per position wins (most recent) — matches
-    // the pre-existing "last write wins" convention this map has always used.
-    map.set(`${row.week as number}-${row.day as number}`, {
-      date: row.dose_date as string,
-      skipped: row.is_skipped as boolean,
-      checkedFoods: (row.checked_foods ?? {}) as Record<string, boolean>,
-    })
-  }
-  return map
 }
 
 export async function fetchDoseLogDaysInRange(startDate: string, endDate: string): Promise<DoseLogDay[]> {

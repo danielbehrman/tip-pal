@@ -81,12 +81,6 @@ export interface DoseState {
   recommendedFoodCounts?: Record<string, Record<string, number>>
 }
 
-export interface DayRecord {
-  date: string
-  skipped: boolean
-  checkedFoods: Record<string, boolean>
-}
-
 export interface FoodProgress {
   foodName: string
   week: number

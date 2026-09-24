@@ -159,11 +159,11 @@ export default function DayEditor({ entry, fallbackSchedule, onClose, onSaved, f
     setSaveError(null)
     try {
       // is_skipped must be recomputed here, not just left at whatever the row
-      // already had — Today's "Skipped" label (components/DailyView.tsx, via
-      // dayRecords) reads this column directly rather than recomputing status
-      // live from checked_foods the way History's calendar does, so a
-      // trailing-edit correction that only wrote checked_foods left it stuck
-      // permanently wrong.
+      // already had — a trailing-edit correction that only wrote
+      // checked_foods used to leave it stuck permanently wrong. (Today's and
+      // History's "Skipped" status are both computed live from checked_foods
+      // via classifyDoseLogDay now; the column is kept accurate for any
+      // direct reader of dose_log.)
       const isSkipped = treatmentRows.length > 0 && !treatmentRows.some(row => draft[row.key])
       await updateDoseLogCheckedFoods(entry.id, draft, isSkipped)
 
