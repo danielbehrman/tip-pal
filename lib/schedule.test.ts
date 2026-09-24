@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { applyCrossCategoryCredit, treatmentRampDone, treatmentRampActive, advanceRampStepState, getRampOverrides, advanceProgressForDay, resolveRampAfterAdvance, finalizeDayRamp, calculateBufferFromProgress, todayDateString, addDays, advanceFoodProgress, classifyDoseLogDay, recomputeFoodProgressFromHistory, formatDateOnly, isSyntheticGapTimestamp } from "./schedule"
+import { applyCrossCategoryCredit, treatmentRampDone, treatmentRampActive, advanceRampStepState, getRampOverrides, advanceProgressForDay, resolveRampAfterAdvance, finalizeDayRamp, calculateBufferFromProgress, todayDateString, addDays, advanceFoodProgress, classifyDoseLogDay, recomputeFoodProgressFromHistory, formatDateOnly, isSyntheticGapTimestamp, resolveDayView, dayNavBounds } from "./schedule"
 import { RecommendedFood, ReactionRamp, RampTreatmentFood, RampMaintenanceFood, ParsedSchedule, FoodProgress, DoseLogDay } from "./types"
 
 const recommendedFoods: RecommendedFood[] = [
@@ -962,5 +962,88 @@ describe("recomputeFoodProgressFromHistory", () => {
       lastCompletedAt: "2026-09-12T12:00:00.000Z",
       anchorWeek: 1, anchorDay: 6, anchorAt: "2026-09-01T18:00:00.000Z",
     })
+  })
+})
+
+describe("resolveDayView", () => {
+  const sched: ParsedSchedule = {
+    visitNumber: "1", appointmentDate: "2026-10-01", followUpWeeks: 4,
+    maintenanceFoods: [{ name: "Chestnut", dose: 1, unit: "g", capped: false, prepNote: "" }],
+    weeklyFoods: [],
+    treatmentFoods: [{ name: "Peanut", weeks: [{ week: 1, dose: 1, unit: "g", isFinal: true }] }],
+    recommendedFoods: [], medications: [],
+  } as unknown as ParsedSchedule
+
+  function row(doseDate: string, week: number, day: number, checked: Record<string, boolean>): DoseLogDay {
+    return {
+      id: doseDate, week, day, completedAt: doseDate + "T12:00:00.000Z", doseDate,
+      rampFinalized: true, checkedFoods: checked, scheduleSnapshot: null,
+      morningSkipped: false, eveningSkipped: false,
+    }
+  }
+
+  // Regression — mirrors real production rows (Tester account, 2026-09-18..21):
+  // 09-19 (skipped, nothing checked) and 09-21 (today) share position 1-2.
+  const pastDays = new Map([
+    ["2026-09-18", row("2026-09-18", 1, 1, { "morning-Chestnut": true, "evening-Peanut": true })],
+    ["2026-09-19", row("2026-09-19", 1, 2, {})],
+    ["2026-09-20", row("2026-09-20", 1, 3, { "morning-Chestnut": true })],
+  ])
+  const today = "2026-09-21"
+  const anchor = { week: 1, day: 2 }
+
+  it("offset 0 is today at the treatment anchor", () => {
+    expect(resolveDayView(0, today, anchor, pastDays, sched))
+      .toEqual({ kind: "today", date: "2026-09-21", week: 1, day: 2 })
+  })
+
+  it("a past offset resolves by calendar date, not position", () => {
+    const v = resolveDayView(-2, today, anchor, pastDays, sched)
+    expect(v.kind).toBe("past")
+    if (v.kind !== "past") return
+    expect(v.date).toBe("2026-09-19")
+    expect(v.entry?.checkedFoods).toEqual({})
+    expect(v.status).toBe("treatment-missed")
+  })
+
+  it("the day before a skipped day shows its own checks", () => {
+    const v = resolveDayView(-3, today, anchor, pastDays, sched)
+    if (v.kind !== "past") throw new Error("expected past")
+    expect(v.date).toBe("2026-09-18")
+    expect(v.entry?.checkedFoods["evening-Peanut"]).toBe(true)
+    expect(v.status).not.toBe("treatment-missed")
+  })
+
+  it("a past date with no row returns a null entry and null status", () => {
+    const v = resolveDayView(-5, today, anchor, pastDays, sched)
+    expect(v).toEqual({ kind: "past", date: "2026-09-16", entry: null, status: null })
+  })
+
+  it("offset +1 is the upcoming preview at anchor + 1, including week rollover", () => {
+    expect(resolveDayView(1, today, anchor, pastDays, sched)).toEqual({ kind: "upcoming", week: 1, day: 3 })
+    expect(resolveDayView(1, today, { week: 2, day: 7 }, pastDays, sched)).toEqual({ kind: "upcoming", week: 3, day: 1 })
+  })
+})
+
+describe("dayNavBounds", () => {
+  it("allows back to 10 days, then disables", () => {
+    expect(dayNavBounds(-9, "2026-09-24", "2026-01-01").leftDisabled).toBe(false)
+    expect(dayNavBounds(-10, "2026-09-24", "2026-01-01").leftDisabled).toBe(true)
+  })
+
+  it("never goes before cycle_start_date", () => {
+    expect(dayNavBounds(0, "2026-09-24", "2026-09-24").leftDisabled).toBe(true)
+    expect(dayNavBounds(0, "2026-09-24", "2026-09-23").leftDisabled).toBe(false)
+    expect(dayNavBounds(-1, "2026-09-24", "2026-09-23").leftDisabled).toBe(true)
+  })
+
+  it("forward is allowed up to the single upcoming preview", () => {
+    expect(dayNavBounds(-3, "2026-09-24", "2026-09-01").rightDisabled).toBe(false)
+    expect(dayNavBounds(0, "2026-09-24", "2026-09-01").rightDisabled).toBe(false)
+    expect(dayNavBounds(1, "2026-09-24", "2026-09-01").rightDisabled).toBe(true)
+  })
+
+  it("the upcoming preview can always go back to today", () => {
+    expect(dayNavBounds(1, "2026-09-24", "2026-09-24").leftDisabled).toBe(false)
   })
 })

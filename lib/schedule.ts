@@ -530,3 +530,46 @@ export function classifyDoseLogDay(entry: DoseLogDay, fallbackSchedule: ParsedSc
 
   return allMaintenanceChecked && allMedsChecked ? "complete" : "treatment-complete"
 }
+
+/** How far back the Today tab can step, in calendar days. */
+export const MAX_BACK_DAYS = 10
+
+export type DayView =
+  | { kind: "today"; date: string; week: number; day: number }
+  | { kind: "past"; date: string; entry: DoseLogDay | null; status: DayStatus | null }
+  | { kind: "upcoming"; week: number; day: number }
+
+/**
+ * Resolves the Today tab's navigator offset (calendar days from today) to
+ * exactly one view. Past days are looked up by dose_date — never by
+ * (week, day): a skipped day doesn't advance treatment position, so two
+ * calendar days can share one position, and a position-keyed lookup
+ * silently shows the wrong day's checks.
+ */
+export function resolveDayView(
+  offset: number,
+  today: string,
+  anchor: { week: number; day: number },
+  pastDays: Map<string, DoseLogDay>,
+  fallbackSchedule: ParsedSchedule
+): DayView {
+  if (offset > 0) {
+    return { kind: "upcoming", ...positionFromIndex(positionIndexOf(anchor.week, anchor.day) + 1) }
+  }
+  if (offset === 0) {
+    return { kind: "today", date: today, week: anchor.week, day: anchor.day }
+  }
+  const date = addDays(today, offset)
+  const entry = pastDays.get(date) ?? null
+  return { kind: "past", date, entry, status: entry ? classifyDoseLogDay(entry, fallbackSchedule) : null }
+}
+
+export function dayNavBounds(
+  offset: number,
+  today: string,
+  cycleStartDate: string
+): { leftDisabled: boolean; rightDisabled: boolean } {
+  const prev = offset - 1
+  const leftDisabled = offset <= 0 && (prev < -MAX_BACK_DAYS || addDays(today, prev) < cycleStartDate)
+  return { leftDisabled, rightDisabled: offset >= 1 }
+}
