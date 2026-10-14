@@ -4,11 +4,11 @@
 Tip Pal — a daily dosing assistant for families in food allergy tolerance induction programs.
 
 ## Current Status
-Phase: Phase 4 — Engagement — Weekly Maintenance Foods tracker (design approved, spec committed; PM/Architect not started)
+Phase: Phase 4 — Engagement — Weekly Maintenance Foods tracker (PM ticket + Architect plan done; awaiting Project Owner plan confirmation)
 Mode: Active Build
 Last Updated: 2026-10-14
-Blocker: None. Pending Project Owner confirmation to start PM → Architect. Architect-gate risk: removing Day-7 weekly keys from `classifyDoseLogDay` changes the read-time History status of past Day-7 rows (see session briefing 2026-10-14).
-Next Action: On Project Owner confirmation, PM produces the Weekly Maintenance Foods tracker ticket, then Architect writes `plans/PHASE-4-WEEKLY-FOODS.md`. Note: `fix/today-date-nav` was fast-forward merged into local `main` on 2026-10-13 but is not yet pushed/deployed; work continues on branch `feat/weekly-foods-tracker`.
+Blocker: Project Owner confirmation of `plans/PHASE-4-WEEKLY-FOODS.md`, including acceptance of the gap-fill-row residual risk (Architect decision 1). `fix/today-date-nav` push/deploy decision still open (merged to local `main`, not pushed).
+Next Action: On plan confirmation, Dev executes `plans/PHASE-4-WEEKLY-FOODS.md` Tasks 1–7 on `feat/weekly-foods-tracker`, then Reviewer → QA → Project Owner UI sign-off.
 
 ## Product Goal
 Publish on Apple App Store and Google Play. Open source the repo for self-hosting. Optional donation model via milestone email — no subscription, no paywall. Differentiate from Tolerance Tracker 2 on: AI-powered schedule parsing, open source, and free.
@@ -968,6 +968,7 @@ Key spec: TBD — depends on Capacitor wrapper from Phase 3.
     10. If the week's rows fail to load, the section shows "Couldn't load this week" instead of a status.
   - **Constraints / non-goals:** No schema migration. Groups are all weekly or all daily; mixed groups are out of scope. "Given" is binary per food per day — partial doses and dose amounts are not tracked. No change to position, buffer, or nightly finalization logic.
   - **Definition of done:** Unit tests for week window, weekly status, `classifyDoseLogDay`, `buildMorningItems`, and gives staying in the correct week after a trailing-edit Save all pass. QA covers every permutation in the spec's Testing section. Reviewer and QA pass. Project Owner UI sign-off received. Deployed to production.
+- **Past-week weekly food adherence is not visible in History.** (Tracked gap from Weekly Maintenance Foods tracker, 2026-10-14. Not built.)
 - **Parsing screen UX improvement (flagged 2026-09-18):** users get confused about how to input a plan of care. Needs examples/guidance on the parsing screen showing what a valid plan-of-care paste looks like.
 
 ---
