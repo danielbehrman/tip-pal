@@ -18,7 +18,11 @@ Weekly foods only render on cycle Day 7 (`MorningSection.tsx` `showWeekly = curr
 7. The week resets on treatment **Day 1** of each week (treatment position, not calendar week). If position freezes (reaction ramp, skipped days) the week stretches until the next Day 1 — accepted.
 8. Weekly foods never affect a day's History status / `is_skipped` / position / buffer.
 9. Past days within the week are editable via DayEditor, and those edits count toward the week.
-10. Groups: a group's check writes that day's give for each of its weekly members. Checking it again on another day just adds another give. Unchecking removes only that day's gives.
+10. Groups are either all weekly or all daily; none mix. A weekly group's check writes that day's give for each member. Unchecking removes only that day's gives.
+
+## Non-goals
+
+- "Given" is binary per food per day. Partial doses and dose amounts are not tracked.
 
 ## Architecture (Approach A — no migration)
 
@@ -69,13 +73,14 @@ Callers overlay the live/draft checks for the target day onto its row before cal
 New component `components/WeeklyFoodsSection.tsx`, rendered at the bottom of the Morning section (after maintenance foods, before morning meds) in both MorningSection and DayEditor:
 
 - Rendered only if `schedule.weeklyFoods.length > 0`.
-- Collapsed by default (local `useState`, not persisted). Header: title, "N of M this week", read-only check (not focusable/tappable, `aria-disabled`).
-- Rows: standalone weekly foods use `FoodItem` (`isWeekly`), groups containing weekly foods use `FoodGroupRow` restricted to their weekly members. Each row's checkbox = given today (`checkedFoods[key]`). A food given on another day in the window gets a done tint plus a "Given Sun, Tue" tag (weekday short names of `givenDates`, excluding the target day).
+- Collapsed by default (local `useState`, not persisted). Header: title plus a count badge "N of M this week" with no checkbox shape, so it does not read as tappable. When all are given the badge shows a done state; it is never interactive.
+- The done tint must differ from the default row by luminance as well as hue (Project Owner is protan colorblind). The "Given Sun" text tag stays the primary signal.
+- Rows: standalone weekly foods use `FoodItem` (`isWeekly`), weekly groups use `FoodGroupRow`. Each row's checkbox = given today (`checkedFoods[key]`). A food given on another day in the window gets a done tint plus a "Given Sun, Tue" tag (weekday short names of `givenDates`, excluding the target day).
 - Disabled on Upcoming and on read-only Past views in the Today tab, matching existing behavior.
 
 ### Changes to existing code
 
-- `buildMorningItems`: the main maintenance list no longer emits standalone weekly items. A group that has both maintenance and weekly members keeps all members in the main list every day (so checking it records the weekly gives — rule 10). Remove the `showWeekly`/Day-7 parameter.
+- `buildMorningItems`: the main maintenance list no longer emits weekly foods or weekly groups. Remove the `showWeekly`/Day-7 parameter.
 - `MorningSection`: drop `showWeekly = currentDay === 7`; render `WeeklyFoodsSection`.
 - `DayEditor`: drop `entry.day === 7` gating for rows and items; render `WeeklyFoodsSection`. Weekly keys excluded from any status/`is_skipped` computation.
 - `classifyDoseLogDay`: remove the Day-7 weekly keys from `maintenanceKeys` (rule 8).
@@ -83,7 +88,7 @@ New component `components/WeeklyFoodsSection.tsx`, rendered at the bottom of the
 
 ## Edge cases
 
-- **Schedule with weekly foods but no treatment foods:** position stays week 1 forever, so the week never resets. **Gap — needs Project Owner decision** (see Open question).
+- **Mixed daily/weekly groups:** not supported, out of scope.
 - **Weekly food removed from schedule mid-week:** ignored (current schedule list drives status). Added mid-week: starts with zero gives.
 - **New cycle reset:** `cycleStartDate` boundary excludes prior-cycle rows.
 - **Group bulk-check** fires multiple synchronous `onCheck`s — already handled by existing per-key RPC and ref-based credit.
@@ -91,9 +96,5 @@ New component `components/WeeklyFoodsSection.tsx`, rendered at the bottom of the
 
 ## Testing
 
-- Unit (vitest, `lib/schedule.test.ts`): `getWeekWindow` — single week, week boundary both directions, frozen/stretched week >10 days, calendar gaps, prior-cycle exclusion, missing target row. `getWeeklyFoodStatus` — split across days, uncheck with another give remaining, uncheck sole give, empty list, removed/added foods. `classifyDoseLogDay` — Day 7 weekly keys no longer affect status. `buildMorningItems` — no standalone weekly items; mixed groups keep weekly members.
-- QA permutations: give all on one day; split across 3 days; uncheck on later day with/without earlier give; group check/uncheck; DayEditor past-day edit in same week; week rollover at Day 1; frozen-position week; fetch failure state; Upcoming/Past read-only.
-
-## Open question
-
-1. **No-treatment-food schedules** never reach a new Day 1. Options: (a) accept — weekly tracking never resets for such schedules; (b) fall back to 7-day blocks from `cycleStartDate` when the schedule has no treatment foods.
+- Unit (vitest, `lib/schedule.test.ts`): `getWeekWindow` — single week, week boundary both directions, frozen/stretched week >10 days, calendar gaps, prior-cycle exclusion, missing target row. `getWeeklyFoodStatus` — split across days, uncheck with another give remaining, uncheck sole give, empty list, removed/added foods. `classifyDoseLogDay` — Day 7 weekly keys no longer affect status. `buildMorningItems` — no weekly foods or weekly groups in the main list. Trailing-edit Save: after a DayEditor save recomputes week/day position from full dose history (`recomputeFoodProgressFromHistory`), gives remain in the correct week window.
+- QA permutations: give all on one day; split across 3 days; uncheck on later day with/without earlier give; group check/uncheck; DayEditor past-day edit in same week; trailing-edit Save then re-check week window; week rollover at Day 1; frozen-position week; fetch failure state; Upcoming/Past read-only.
