@@ -91,7 +91,7 @@ export default function NewCycleReview({
 
       {newSchedule.weeklyFoods.length > 0 && (
         <section>
-          <h2 className="text-lg font-bold mb-2">Morning (weekly — Day 7 only)</h2>
+          <h2 className="text-lg font-bold mb-2">Morning (weekly)</h2>
           {newSchedule.weeklyFoods.map((food, i) => {
             const { tag, meta } = getMFTag(food, cur?.weeklyFoods)
             return (

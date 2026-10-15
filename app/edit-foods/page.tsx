@@ -171,7 +171,7 @@ export default function EditFoodsPage() {
         </div>
 
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--color-text-secondary)" }}>Weekly foods (Day 7)</p>
+          <p className="text-xs font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--color-text-secondary)" }}>Weekly foods</p>
           <div className="bg-white rounded-xl overflow-hidden" style={{ border: "0.5px solid var(--color-primary-border)" }}>
             {schedule.weeklyFoods.map((food, i) => (
               <div key={food.name}>

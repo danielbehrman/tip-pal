@@ -14,6 +14,9 @@ import {
   formatDateOnly,
   todayDateString,
   isSyntheticGapTimestamp,
+  getWeekWindow,
+  getWeeklyFoodStatus,
+  addDays,
 } from "@/lib/schedule"
 import {
   updateDoseLogCheckedFoods,
@@ -30,6 +33,7 @@ import {
 import FoodItem from "@/components/FoodItem"
 import { buildMorningItems, MorningItem } from "@/lib/morningItems"
 import FoodGroupRow from "./FoodGroupRow"
+import WeeklyFoodsSection, { WeeklySectionStatus } from "./WeeklyFoodsSection"
 
 interface DayEditorProps {
   entry: DoseLogDay
@@ -73,6 +77,25 @@ export default function DayEditor({ entry, fallbackSchedule, onClose, onSaved, f
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entry.id])
 
+  // ±60 days covers any realistic stretched week, both directions (a past
+  // day's week can continue after it). cycleStartDate bounds the window.
+  const [weekRows, setWeekRows] = useState<{ rows: DoseLogDay[]; cycleStartDate: string } | "error" | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    setWeekRows(null)
+    Promise.all([
+      fetchDoseState(),
+      fetchDoseLogDaysInRange(addDays(entry.doseDate, -60), addDays(entry.doseDate, 60)),
+    ])
+      .then(([ds, rows]) => {
+        if (!cancelled) setWeekRows(ds ? { rows, cycleStartDate: ds.cycleStartDate } : "error")
+      })
+      .catch(() => {
+        if (!cancelled) setWeekRows("error")
+      })
+    return () => { cancelled = true }
+  }, [entry.id, entry.doseDate])
+
   const treatmentEntries = getTreatmentFoodsForWeek(s, entry.week)
   const maintenanceRows: Row[] = s.maintenanceFoods.map(f => ({
     key: `morning-${f.name}`, name: f.name, dose: f.dose, unit: f.unit, session: "morning" as const, isEdgeFood: false,
@@ -86,6 +109,20 @@ export default function DayEditor({ entry, fallbackSchedule, onClose, onSaved, f
   const treatmentRows: Row[] = treatmentEntries.map(({ food, weekEntry }) => ({
     key: `evening-${food.name}`, name: food.name, dose: weekEntry.dose, unit: weekEntry.unit, session: "evening" as const, isEdgeFood: true,
   }))
+
+  // Weekly gives use the current schedule's weekly list (same as the Today tab).
+  const weeklyRows: Row[] = fallbackSchedule.weeklyFoods.map(f => ({
+    key: `morning-weekly-${f.name}`, name: f.name, dose: f.dose, unit: f.unit, session: "morning" as const, isEdgeFood: false,
+  }))
+
+  let weeklyStatus: WeeklySectionStatus = { kind: "none" }
+  if (weekRows === "error") {
+    weeklyStatus = { kind: "error" }
+  } else if (weekRows) {
+    const rows = [...weekRows.rows.filter(r => r.doseDate !== entry.doseDate), { ...entry, checkedFoods: draft }]
+    const weekWindow = getWeekWindow(rows, entry.doseDate, entry.week, weekRows.cycleStartDate)
+    weeklyStatus = { kind: "ok", status: getWeeklyFoodStatus(weekWindow, fallbackSchedule.weeklyFoods) }
+  }
 
   async function startEditing() {
     setLoadingProgress(true)
@@ -164,7 +201,7 @@ export default function DayEditor({ entry, fallbackSchedule, onClose, onSaved, f
       // from the immutable entry.checkedFoods baseline vs. the final draft at
       // Save time, so repeated toggling before Save never over- or under-counts,
       // and nothing is persisted unless Save actually happens.
-      const allRows = [...maintenanceRows, ...treatmentRows, ...medicationRows]
+      const allRows = [...maintenanceRows, ...weeklyRows, ...treatmentRows, ...medicationRows]
       let runningCounts = recommendedFoodCounts
       for (const row of allRows) {
         const wasChecked = !!entry.checkedFoods[row.key]
@@ -337,6 +374,15 @@ export default function DayEditor({ entry, fallbackSchedule, onClose, onSaved, f
                 />
               )
             })}
+            <WeeklyFoodsSection
+              weeklyFoods={fallbackSchedule.weeklyFoods}
+              foodGroups={foodGroups}
+              checkedFoods={draft}
+              targetDate={entry.doseDate}
+              status={weeklyStatus}
+              disabled={!editing}
+              onCheck={toggle}
+            />
           </div>
         </div>
         <div>
