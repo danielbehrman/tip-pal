@@ -4,11 +4,11 @@
 Tip Pal — a daily dosing assistant for families in food allergy tolerance induction programs.
 
 ## Current Status
-Phase: Phase 4 — Engagement — Weekly Maintenance Foods tracker (PM ticket + Architect plan done; awaiting Project Owner plan confirmation)
+Phase: Phase 4 — Engagement — Weekly Maintenance Foods tracker (Dev Tasks 1–6 done on `feat/weekly-foods-tracker`; in Reviewer/QA)
 Mode: Active Build
-Last Updated: 2026-10-14
-Blocker: Project Owner review of the 2026-10-14 plan amendment (commit `5f20b7f`). Plan confirmed with conditions; gap-fill-row residual risk accepted 2026-10-14 (Architect decision 1, QA item 16). `fix/today-date-nav` push/deploy decision still open (merged to local `main`, not pushed).
-Next Action: On plan confirmation, Dev executes `plans/PHASE-4-WEEKLY-FOODS.md` Tasks 1–7 on `feat/weekly-foods-tracker`, then Reviewer → QA → Project Owner UI sign-off.
+Last Updated: 2026-10-15
+Blocker: None for Reviewer/QA. Project Owner UI sign-off (done tint, "N of M this week" badge) required before push/merge. `fix/today-date-nav` push/deploy decision still open (merged to local `main`, not pushed).
+Next Action: Reviewer gate, then QA (Task 7 checklist items 1–16), then hand to Project Owner for UI sign-off.
 
 ## Product Goal
 Publish on Apple App Store and Google Play. Open source the repo for self-hosting. Optional donation model via milestone email — no subscription, no paywall. Differentiate from Tolerance Tracker 2 on: AI-powered schedule parsing, open source, and free.
