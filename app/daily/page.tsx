@@ -47,6 +47,11 @@ export default function DailyPage() {
   // Past days the Today tab can step back to, keyed by dose_date (never by
   // week/day — two calendar days can share a position after a skipped day).
   const [pastDays, setPastDays] = useState<Map<string, DoseLogDay>>(new Map())
+  // Every dose_log row fetched for this cycle (up to 60 days back), for the
+  // weekly-foods week window — a frozen week can outlast the 10-day pastDays
+  // slice. null = the fetch failed; the weekly section shows an error state
+  // instead of a false status.
+  const [cycleDays, setCycleDays] = useState<DoseLogDay[] | null>([])
   const [bannerInfo, setBannerInfo] = useState<BannerInfo>(null)
   const [foodGroups, setFoodGroups] = useState<FoodGroup[]>([])
   const [visitNumber, setVisitNumber] = useState<string | null>(null)
@@ -146,6 +151,7 @@ export default function DailyPage() {
         }
 
         const finalPastDays = new Map<string, DoseLogDay>()
+        let finalCycleDays: DoseLogDay[] | null = []
         let banner: BannerInfo = null
 
         // Nightly finalization: ensure every calendar day from cycle_start_date
@@ -292,10 +298,13 @@ export default function DailyPage() {
           // completed day as unchecked — leave pastDays empty instead so Today
           // shows "No record for this day yet" until the next load.
           if (!existingFetchFailed) {
+            finalCycleDays = [...existingDays]
             const earliestReachable = addDays(todayDateString(), -MAX_BACK_DAYS)
             for (const entry of existingDays) {
               if (entry.doseDate >= earliestReachable) finalPastDays.set(entry.doseDate, entry)
             }
+          } else {
+            finalCycleDays = null
           }
 
           if (gapFirstDate && gapLastDate) {
@@ -324,6 +333,7 @@ export default function DailyPage() {
         setFliesToAppointments(flies)
         setFamilyName(name)
         setPastDays(finalPastDays)
+        setCycleDays(finalCycleDays)
         setFoodGroups(groups)
         setVisitNumber(vNum)
         setChildPhotoUrl(photoUrl)
@@ -400,6 +410,7 @@ export default function DailyPage() {
       fliesToAppointments={fliesToAppointments}
       familyName={familyName}
       pastDays={pastDays}
+      cycleDays={cycleDays}
       treatmentAnchor={treatmentAnchor}
       bannerInfo={bannerInfo}
       foodGroups={foodGroups}

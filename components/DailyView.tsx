@@ -2,9 +2,10 @@
 
 import { useState, type RefObject } from "react"
 import { ParsedSchedule, DoseState, FoodGroup, FoodProgress, ReactionRamp, RampDoseOverride } from "@/lib/types"
-import { getTotalTreatmentWeeks, calculateBufferFromProgress, getVisitIndex, applyCrossCategoryCredit, treatmentRampDone, todayDateString, resolveDayView, dayNavBounds } from "@/lib/schedule"
+import { getTotalTreatmentWeeks, calculateBufferFromProgress, getVisitIndex, applyCrossCategoryCredit, treatmentRampDone, todayDateString, resolveDayView, dayNavBounds, getWeekWindow, getWeeklyFoodStatus } from "@/lib/schedule"
 import { fetchDoseLogDaysInRange } from "@/lib/supabase"
 import MorningSection from "./MorningSection"
+import WeeklyFoodsSection, { WeeklySectionStatus } from "./WeeklyFoodsSection"
 import EveningSection from "./EveningSection"
 import DayEditor from "./DayEditor"
 import { DoseLogDay } from "@/lib/types"
@@ -19,6 +20,8 @@ interface DailyViewProps {
   fliesToAppointments: boolean
   familyName: string | null
   pastDays: Map<string, DoseLogDay>
+  /** All fetched rows for this cycle (for the weekly week window). null = fetch failed. */
+  cycleDays: DoseLogDay[] | null
   treatmentAnchor: { week: number; day: number }
   bannerInfo:
     | { kind: "single"; date: string; foods: string[] }
@@ -77,6 +80,7 @@ export default function DailyView({
   fliesToAppointments,
   familyName,
   pastDays,
+  cycleDays,
   treatmentAnchor,
   bannerInfo,
   foodGroups,
@@ -156,6 +160,37 @@ export default function DailyView({
   const viewFoodProgress = view.kind === "today" ? foodProgress : new Map<string, FoodProgress>()
   const viewTreatmentOverrides = view.kind === "today" ? treatmentRampOverrides : new Map<string, RampDoseOverride>()
   const viewMaintenanceOverrides = view.kind === "today" ? maintenanceRampOverrides : new Map<string, RampDoseOverride>()
+  // Weekly foods: today overlays its live checks onto the fetched rows (which
+  // stop at yesterday); a past day uses its own row's week; Upcoming has no status.
+  let weeklyStatus: WeeklySectionStatus = { kind: "none" }
+  if (view.kind !== "upcoming") {
+    if (cycleDays === null) {
+      weeklyStatus = { kind: "error" }
+    } else {
+      const targetWeek = view.kind === "today" ? treatmentAnchor.week : pastEntry?.week
+      if (targetWeek !== undefined) {
+        const rows: DoseLogDay[] = view.kind === "today"
+          ? [
+              ...cycleDays.filter(d => d.doseDate !== today),
+              {
+                id: "today",
+                week: treatmentAnchor.week,
+                day: treatmentAnchor.day,
+                completedAt: new Date().toISOString(),
+                doseDate: today,
+                rampFinalized: false,
+                checkedFoods,
+                scheduleSnapshot: schedule,
+                morningSkipped: false,
+                eveningSkipped: false,
+              },
+            ]
+          : cycleDays
+        const weekWindow = getWeekWindow(rows, view.date, targetWeek, cycleStartDate)
+        weeklyStatus = { kind: "ok", status: getWeeklyFoodStatus(weekWindow, schedule.weeklyFoods) }
+      }
+    }
+  }
 
   function handleNavigate(delta: number) {
     if (delta < 0 && leftDisabled) return
@@ -448,6 +483,17 @@ export default function DailyView({
                 isPastDay={isPastDay}
                 foodGroups={foodGroups}
                 maintenanceRampOverrides={viewMaintenanceOverrides}
+                weeklySection={
+                  <WeeklyFoodsSection
+                    weeklyFoods={schedule.weeklyFoods}
+                    foodGroups={foodGroups}
+                    checkedFoods={viewChecked}
+                    targetDate={view.kind === "upcoming" ? null : view.date}
+                    status={weeklyStatus}
+                    disabled={isFutureDay || isPastDay}
+                    onCheck={handleCheck}
+                  />
+                }
               />
               <EveningSection
                 schedule={viewSchedule}
