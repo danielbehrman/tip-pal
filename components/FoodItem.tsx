@@ -19,6 +19,7 @@ interface FoodItemProps {
   weekBadge?: string
   lockedHint?: string
   infoNote?: string
+  givenTag?: string
 }
 
 export default function FoodItem({
@@ -36,9 +37,10 @@ export default function FoodItem({
   weekBadge,
   lockedHint,
   infoNote,
+  givenTag,
 }: FoodItemProps) {
   return (
-    <FoodCard checked={checked} session={session}>
+    <FoodCard checked={checked} session={session} given={!!givenTag}>
       <div className="flex items-center gap-3">
         <CheckCircle
           checked={checked}
@@ -78,6 +80,11 @@ export default function FoodItem({
             {dose} {unit}
             {prepNote ? ` · ${prepNote}` : ""}
           </p>
+          {givenTag && (
+            <p style={{ fontSize: 11, fontWeight: 600, color: "var(--color-primary-mid)", marginTop: 2 }}>
+              ✓ {givenTag}
+            </p>
+          )}
           {lockedHint && (
             <p style={{ fontSize: 11, color: "var(--color-primary-mid)", marginTop: 2 }}>
               {lockedHint}

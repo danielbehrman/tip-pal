@@ -12,6 +12,10 @@ interface FoodGroupRowProps {
   disabled: boolean
   onCheck: (key: string, val: boolean) => void
   maintenanceRampOverrides?: Map<string, RampDoseOverride>
+  /** "Given Sun" text for gives on other days this week. */
+  givenTag?: string
+  /** Every member already given on another day this week. Drives the tint. */
+  given?: boolean
 }
 
 export default function FoodGroupRow({
@@ -21,6 +25,8 @@ export default function FoodGroupRow({
   disabled,
   onCheck,
   maintenanceRampOverrides = new Map(),
+  givenTag,
+  given = false,
 }: FoodGroupRowProps) {
   const [expanded, setExpanded] = useState(false)
 
@@ -40,7 +46,7 @@ export default function FoodGroupRow({
   return (
     <>
       {/* Group card — shows partial border when some (not all) checked */}
-      <FoodCard checked={allChecked} session="morning" partial={someChecked}>
+      <FoodCard checked={allChecked} session="morning" partial={someChecked} given={given}>
         <div className="flex items-center gap-3">
           <CheckCircle
             checked={allChecked}
@@ -66,6 +72,11 @@ export default function FoodGroupRow({
             >
               {memberLabel}
             </p>
+            {givenTag && (
+              <p style={{ fontSize: 11, fontWeight: 600, color: "var(--color-primary-mid)", marginTop: 2 }}>
+                ✓ {givenTag}
+              </p>
+            )}
           </div>
           {/* Chevron — independent from checkbox */}
           <button
