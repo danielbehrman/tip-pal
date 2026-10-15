@@ -1248,3 +1248,27 @@ describe("weekly gives across a trailing-edit Save", () => {
     expect(after.givenDates.get("Flax")).toEqual(["2026-09-09"])
   })
 })
+
+describe("classifyDoseLogDay — weekly foods", () => {
+  const scheduleWithWeekly: ParsedSchedule = {
+    ...classifierSchedule,
+    weeklyFoods: [{ name: "Sesame", dose: 1, unit: "tsp", prepNote: null }],
+  }
+  const allDailyChecked = {
+    "evening-Peanut Gelatin": true,
+    "morning-Denatured Donkey Milk": true,
+    "morning-med-Zyrtec": true,
+    "morning-med-Flovent": true,
+    "evening-med-Flovent": true,
+  }
+
+  it("is complete on Day 7 even when a weekly food is unchecked", () => {
+    const entry = makeDoseLogDay({ day: 7, checkedFoods: allDailyChecked, scheduleSnapshot: scheduleWithWeekly })
+    expect(classifyDoseLogDay(entry, scheduleWithWeekly)).toBe("complete")
+  })
+
+  it("is complete on a non-Day-7 day regardless of weekly keys", () => {
+    const entry = makeDoseLogDay({ day: 3, checkedFoods: { ...allDailyChecked, "morning-weekly-Sesame": false }, scheduleSnapshot: scheduleWithWeekly })
+    expect(classifyDoseLogDay(entry, scheduleWithWeekly)).toBe("complete")
+  })
+})

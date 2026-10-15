@@ -518,10 +518,9 @@ export function classifyDoseLogDay(entry: DoseLogDay, fallbackSchedule: ParsedSc
   if (treatmentCheckedCount === 0) return "treatment-missed"
   if (treatmentCheckedCount < treatmentKeys.length) return "treatment-partial"
 
-  const maintenanceKeys = [
-    ...s.maintenanceFoods.map(f => `morning-${f.name}`),
-    ...(entry.day === 7 ? s.weeklyFoods.map(f => `morning-weekly-${f.name}`) : []),
-  ]
+  // Weekly foods are tracked per treatment week (getWeeklyFoodStatus), never
+  // per day — they don't affect a day's status.
+  const maintenanceKeys = s.maintenanceFoods.map(f => `morning-${f.name}`)
   const medicationKeys = (s.medications ?? []).flatMap(med =>
     getMedicationSessions(med.frequency).map(session => `${session}-med-${med.name}`)
   )
