@@ -25,7 +25,7 @@
 
 ## Architect decisions recorded in this plan
 
-1. **Gap-fill rows are transparent to week boundaries.** Nightly gap-fill rows (`ensure_dose_log_day`) store a calendar-derived `week` that can disagree with the real treatment week after a skipped day (open BRIEF bug, "Nightly finalization's gap-fill rows record a calendar-derived week/day"). In `getWeekWindow`, a row that is synthetic (`isSyntheticGapTimestamp`) **and** has no weekly gives is skipped. It contributes no gives and cannot split a week. A synthetic row that *does* have weekly gives (a gap day later edited in DayEditor) keeps its recorded `week`. **Residual risk:** if that recorded week is wrong, those gives can land in the wrong week. This needs Project Owner acceptance at plan review.
+1. **Gap-fill rows are transparent to week boundaries.** Nightly gap-fill rows (`ensure_dose_log_day`) store a calendar-derived `week` that can disagree with the real treatment week after a skipped day (open BRIEF bug, "Nightly finalization's gap-fill rows record a calendar-derived week/day"). In `getWeekWindow`, a row that is synthetic (`isSyntheticGapTimestamp`) **and** has no weekly gives is skipped over: the walk steps past it and continues, so it never ends the run or splits a week. It is left out of the returned rows only because it has no gives to contribute. It is not a boundary. A synthetic row that *does* have weekly gives (a gap day later edited in DayEditor) keeps its recorded `week`. **Residual risk:** if that recorded week is wrong, those gives can land in the wrong week. DayEditor Save does not repair it: `updateDoseLogCheckedFoods` (`lib/supabase.ts:274-286`) writes only `checked_foods` and `is_skipped`, and the recompute at `components/DayEditor.tsx:237-257` writes only `treatment_food_progress` and `dose_state.current_week/current_day`, never the row's `week`. **Accepted by Project Owner 2026-10-14**, covered by QA item 16. Production snapshot at acceptance: 3 of 10 auto-filled rows in the real family's current cycle carry a `week` that disagrees with the treatment position (read-only count).
 2. **Cycle boundary for archived days:** rows are kept on the same side of `cycleStartDate` as the target date, so DayEditor on a prior-cycle day still gets a window.
 3. **Weekly food list:** status and rows always use the **current** schedule's `weeklyFoods` (`schedule` in the Today tab, `fallbackSchedule` in DayEditor), never a row's snapshot.
 4. **Header tap:** the header row toggles expand/collapse only. The badge is a text pill.
@@ -141,6 +141,27 @@ describe("getWeekWindow", () => {
       wkRow("2026-09-03", 1),
     ]
     expect(dates(getWeekWindow(rows, "2026-09-03", 1, cycleStart))).toEqual(["2026-09-01", "2026-09-03"])
+  })
+
+  it("skips over an ignored synthetic row in the middle of a week, in both walk directions", () => {
+    const rows = [
+      wkRow("2026-09-01", 1, { "morning-weekly-Sesame": true }),
+      wkRow("2026-09-02", 1),
+      wkRow("2026-09-03", 2, {}, true), // ignored: synthetic, no gives, wrong week
+      wkRow("2026-09-04", 1),
+      wkRow("2026-09-05", 1, { "morning-weekly-Flax": true }),
+      wkRow("2026-09-06", 2),
+    ]
+    const expected = ["2026-09-01", "2026-09-02", "2026-09-04", "2026-09-05"]
+    // Backward walk from after the ignored row reaches the Day-1 give.
+    expect(dates(getWeekWindow(rows, "2026-09-05", 1, cycleStart))).toEqual(expected)
+    // Forward walk from before the ignored row reaches the later give.
+    expect(dates(getWeekWindow(rows, "2026-09-01", 1, cycleStart))).toEqual(expected)
+    // The run still ends at the real week change.
+    // Gives on both sides of the ignored row are counted together.
+    const status = getWeeklyFoodStatus(getWeekWindow(rows, "2026-09-02", 1, cycleStart), weeklyFoods)
+    expect(status.givenDates.get("Sesame")).toEqual(["2026-09-01"])
+    expect(status.givenDates.get("Flax")).toEqual(["2026-09-05"])
   })
 
   it("keeps a synthetic row that has weekly gives, using its recorded week", () => {
@@ -283,9 +304,11 @@ function hasWeeklyGive(row: DoseLogDay): boolean {
  * Rows are kept on the same side of cycleStartDate as targetDate.
  *
  * A synthetic gap-fill row (isSyntheticGapTimestamp) with no weekly gives is
- * skipped: its calendar-derived `week` can disagree with the real treatment
- * week after a skipped day, and it has nothing to contribute. The target row
- * itself is always kept.
+ * skipped over, not treated as a boundary: the walk continues past it, so its
+ * calendar-derived `week` (which can disagree with the real treatment week
+ * after a skipped day) can never end or split the run. It is left out of the
+ * result because it has no gives to contribute. The target row itself is
+ * always kept.
  */
 export function getWeekWindow(
   rows: DoseLogDay[],
@@ -1102,5 +1125,6 @@ Each item is pass/fail:
 13. History calendar: a Day-7 day with all daily items checked shows as complete (circled ✓) whether or not weekly foods were checked.
 14. Trailing-edit Save in DayEditor that changes treatment position: weekly gives stay in the same week afterward.
 15. Protan check: the done header and the given-earlier card are distinguishable in grayscale (screenshot, desaturate). Project Owner confirms at UI sign-off.
+16. Accepted gap (Architect decision 1), test family only: on an auto-filled day whose stored `week` differs from the real treatment week, check a weekly food in DayEditor and Save. Expected and accepted: the give counts toward the row's stored week, not the real one, and the row's `week` is unchanged after Save. Record the observed result. This item passes if the behavior matches this description. It documents the gap and is not a fix.
 
 - [ ] **Step 4: Update BRIEF.md Current Status** (per CLAUDE.md) and commit.
