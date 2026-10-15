@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
-import { applyCrossCategoryCredit, treatmentRampDone, treatmentRampActive, advanceRampStepState, getRampOverrides, advanceProgressForDay, resolveRampAfterAdvance, finalizeDayRamp, calculateBufferFromProgress, todayDateString, addDays, advanceFoodProgress, classifyDoseLogDay, recomputeFoodProgressFromHistory, formatDateOnly, isSyntheticGapTimestamp, resolveDayView, dayNavBounds } from "./schedule"
-import { RecommendedFood, ReactionRamp, RampTreatmentFood, RampMaintenanceFood, ParsedSchedule, FoodProgress, DoseLogDay } from "./types"
+import { applyCrossCategoryCredit, treatmentRampDone, treatmentRampActive, advanceRampStepState, getRampOverrides, advanceProgressForDay, resolveRampAfterAdvance, finalizeDayRamp, calculateBufferFromProgress, todayDateString, addDays, advanceFoodProgress, classifyDoseLogDay, recomputeFoodProgressFromHistory, formatDateOnly, isSyntheticGapTimestamp, resolveDayView, dayNavBounds, getWeekWindow, getWeeklyFoodStatus, formatGivenTag } from "./schedule"
+import { RecommendedFood, ReactionRamp, RampTreatmentFood, RampMaintenanceFood, ParsedSchedule, FoodProgress, DoseLogDay, WeeklyFood } from "./types"
 
 const recommendedFoods: RecommendedFood[] = [
   { name: "Pea Protein", dose: 1, unit: "tsp", frequencyPerWeek: "3-5" },
@@ -1045,5 +1045,206 @@ describe("dayNavBounds", () => {
 
   it("the upcoming preview can always go back to today", () => {
     expect(dayNavBounds(1, "2026-09-24", "2026-09-24").leftDisabled).toBe(false)
+  })
+})
+
+// --- Weekly maintenance foods -------------------------------------------
+
+// Real (non-synthetic) row: completedAt is not noon UTC of its doseDate.
+function wkRow(date: string, week: number, checked: Record<string, boolean> = {}, synthetic = false): DoseLogDay {
+  return makeDoseLogDay({
+    id: date,
+    doseDate: date,
+    week,
+    day: 1,
+    completedAt: synthetic ? `${date}T12:00:00.000Z` : `${date}T15:00:00.000Z`,
+    checkedFoods: checked,
+  })
+}
+
+const dates = (rows: DoseLogDay[]) => rows.map(r => r.doseDate)
+
+const weeklyFoods: WeeklyFood[] = [
+  { name: "Sesame", dose: 1, unit: "tsp", prepNote: null },
+  { name: "Flax", dose: 1, unit: "tsp", prepNote: null },
+  { name: "Hemp", dose: 1, unit: "tsp", prepNote: null },
+]
+
+describe("getWeekWindow", () => {
+  const cycleStart = "2026-09-01"
+
+  it("returns every row of a single week", () => {
+    const rows = ["2026-09-01", "2026-09-02", "2026-09-03"].map(d => wkRow(d, 1))
+    expect(dates(getWeekWindow(rows, "2026-09-02", 1, cycleStart))).toEqual(["2026-09-01", "2026-09-02", "2026-09-03"])
+  })
+
+  it("stops at the previous week going backward", () => {
+    const rows = [wkRow("2026-09-07", 1), wkRow("2026-09-08", 2), wkRow("2026-09-09", 2)]
+    expect(dates(getWeekWindow(rows, "2026-09-09", 2, cycleStart))).toEqual(["2026-09-08", "2026-09-09"])
+  })
+
+  it("stops at the next week going forward (past day in a past week)", () => {
+    const rows = [wkRow("2026-09-06", 1), wkRow("2026-09-07", 1), wkRow("2026-09-08", 2)]
+    expect(dates(getWeekWindow(rows, "2026-09-06", 1, cycleStart))).toEqual(["2026-09-06", "2026-09-07"])
+  })
+
+  it("stretches across a frozen week longer than 10 days", () => {
+    const rows = Array.from({ length: 12 }, (_, i) => wkRow(`2026-09-${String(i + 1).padStart(2, "0")}`, 2))
+    expect(getWeekWindow(rows, "2026-09-12", 2, cycleStart)).toHaveLength(12)
+  })
+
+  it("ignores calendar gaps between rows", () => {
+    const rows = [wkRow("2026-09-01", 1), wkRow("2026-09-04", 1)]
+    expect(dates(getWeekWindow(rows, "2026-09-04", 1, cycleStart))).toEqual(["2026-09-01", "2026-09-04"])
+  })
+
+  it("excludes rows from before the current cycle", () => {
+    const rows = [wkRow("2026-08-31", 1), wkRow("2026-09-01", 1)]
+    expect(dates(getWeekWindow(rows, "2026-09-01", 1, cycleStart))).toEqual(["2026-09-01"])
+  })
+
+  it("keeps an archived target inside its own (prior) cycle", () => {
+    const rows = [wkRow("2026-08-30", 1), wkRow("2026-08-31", 1), wkRow("2026-09-01", 1)]
+    expect(dates(getWeekWindow(rows, "2026-08-31", 1, cycleStart))).toEqual(["2026-08-30", "2026-08-31"])
+  })
+
+  it("anchors where the target would sort when it has no row yet (Today before first tap)", () => {
+    const rows = [wkRow("2026-09-01", 1), wkRow("2026-09-02", 1)]
+    expect(dates(getWeekWindow(rows, "2026-09-03", 1, cycleStart))).toEqual(["2026-09-01", "2026-09-02"])
+  })
+
+  it("does not let a synthetic gap-fill row with a wrong week split the week", () => {
+    const rows = [
+      wkRow("2026-09-01", 1, { "morning-weekly-Sesame": true }),
+      wkRow("2026-09-02", 2, {}, true),
+      wkRow("2026-09-03", 1),
+    ]
+    expect(dates(getWeekWindow(rows, "2026-09-03", 1, cycleStart))).toEqual(["2026-09-01", "2026-09-03"])
+  })
+
+  it("skips over an ignored synthetic row in the middle of a week, in both walk directions", () => {
+    const rows = [
+      wkRow("2026-09-01", 1, { "morning-weekly-Sesame": true }),
+      wkRow("2026-09-02", 1),
+      wkRow("2026-09-03", 2, {}, true), // ignored: synthetic, no gives, wrong week
+      wkRow("2026-09-04", 1),
+      wkRow("2026-09-05", 1, { "morning-weekly-Flax": true }),
+      wkRow("2026-09-06", 2),
+    ]
+    const expected = ["2026-09-01", "2026-09-02", "2026-09-04", "2026-09-05"]
+    // Backward walk from after the ignored row reaches the Day-1 give.
+    expect(dates(getWeekWindow(rows, "2026-09-05", 1, cycleStart))).toEqual(expected)
+    // Forward walk from before the ignored row reaches the later give.
+    expect(dates(getWeekWindow(rows, "2026-09-01", 1, cycleStart))).toEqual(expected)
+    // Gives on both sides of the ignored row are counted together.
+    const status = getWeeklyFoodStatus(getWeekWindow(rows, "2026-09-02", 1, cycleStart), weeklyFoods)
+    expect(status.givenDates.get("Sesame")).toEqual(["2026-09-01"])
+    expect(status.givenDates.get("Flax")).toEqual(["2026-09-05"])
+  })
+
+  it("keeps a synthetic row that has weekly gives, using its recorded week", () => {
+    const rows = [wkRow("2026-09-01", 1), wkRow("2026-09-02", 1, { "morning-weekly-Flax": true }, true)]
+    expect(dates(getWeekWindow(rows, "2026-09-01", 1, cycleStart))).toEqual(["2026-09-01", "2026-09-02"])
+  })
+
+  it("always keeps the target row even if it is synthetic with no gives", () => {
+    const rows = [wkRow("2026-09-01", 1), wkRow("2026-09-02", 1, {}, true)]
+    expect(dates(getWeekWindow(rows, "2026-09-02", 1, cycleStart))).toEqual(["2026-09-01", "2026-09-02"])
+  })
+})
+
+describe("getWeeklyFoodStatus", () => {
+  it("is all-given when foods are split across days", () => {
+    const rows = [
+      wkRow("2026-09-01", 1, { "morning-weekly-Sesame": true }),
+      wkRow("2026-09-03", 1, { "morning-weekly-Flax": true }),
+      wkRow("2026-09-04", 1, { "morning-weekly-Hemp": true }),
+    ]
+    const s = getWeeklyFoodStatus(rows, weeklyFoods)
+    expect(s.allGiven).toBe(true)
+    expect(s.givenCount).toBe(3)
+    expect(s.total).toBe(3)
+    expect(s.givenDates.get("Flax")).toEqual(["2026-09-03"])
+  })
+
+  it("stays given when unchecked on one day but given on another", () => {
+    const rows = [
+      wkRow("2026-09-01", 1, { "morning-weekly-Sesame": true }),
+      wkRow("2026-09-02", 1, { "morning-weekly-Sesame": false }),
+    ]
+    expect(getWeeklyFoodStatus(rows, weeklyFoods).givenDates.get("Sesame")).toEqual(["2026-09-01"])
+  })
+
+  it("is not given when the sole give is unchecked", () => {
+    const rows = [wkRow("2026-09-01", 1, { "morning-weekly-Sesame": false })]
+    const s = getWeeklyFoodStatus(rows, weeklyFoods)
+    expect(s.givenDates.get("Sesame")).toEqual([])
+    expect(s.allGiven).toBe(false)
+  })
+
+  it("is not all-given (and total 0) for an empty weekly list", () => {
+    const s = getWeeklyFoodStatus([wkRow("2026-09-01", 1)], [])
+    expect(s.total).toBe(0)
+    expect(s.allGiven).toBe(false)
+  })
+
+  it("ignores keys for foods no longer in the schedule and counts newly added foods as not given", () => {
+    const rows = [wkRow("2026-09-01", 1, { "morning-weekly-Removed": true, "morning-weekly-Sesame": true, "morning-weekly-Flax": true })]
+    const s = getWeeklyFoodStatus(rows, weeklyFoods)
+    expect(s.givenDates.has("Removed")).toBe(false)
+    expect(s.givenCount).toBe(2)
+    expect(s.allGiven).toBe(false)
+  })
+
+  it("returns dates in ascending order", () => {
+    const rows = [
+      wkRow("2026-09-03", 1, { "morning-weekly-Sesame": true }),
+      wkRow("2026-09-01", 1, { "morning-weekly-Sesame": true }),
+    ]
+    expect(getWeeklyFoodStatus(rows, weeklyFoods).givenDates.get("Sesame")).toEqual(["2026-09-01", "2026-09-03"])
+  })
+})
+
+describe("formatGivenTag", () => {
+  it("lists weekdays of other days, excluding the target", () => {
+    // 2026-09-06 = Sun, 2026-09-08 = Tue, 2026-09-09 = Wed
+    expect(formatGivenTag(["2026-09-06", "2026-09-08", "2026-09-09"], "2026-09-09")).toBe("Given Sun, Tue")
+  })
+
+  it("returns null when the only give is the target day", () => {
+    expect(formatGivenTag(["2026-09-09"], "2026-09-09")).toBeNull()
+  })
+
+  it("returns null for no gives", () => {
+    expect(formatGivenTag([], null)).toBeNull()
+  })
+})
+
+describe("weekly gives across a trailing-edit Save", () => {
+  it("keep their week window after food progress is recomputed from full history", () => {
+    const schedule: ParsedSchedule = {
+      ...classifierSchedule,
+      weeklyFoods,
+      treatmentFoods: [{ name: "Cashew", weeks: [
+        { week: 1, dose: 1, unit: "ml", isFinal: false },
+        { week: 2, dose: 2, unit: "ml", isFinal: false },
+      ] }],
+    }
+    const rows = [
+      ...["01", "02", "03", "04", "05", "06", "07"].map(d => wkRow(`2026-09-${d}`, 1, { "evening-Cashew": true })),
+      wkRow("2026-09-08", 2, { "evening-Cashew": true, "morning-weekly-Sesame": true }),
+      wkRow("2026-09-09", 2, { "morning-weekly-Flax": true }),
+    ]
+    const before = getWeeklyFoodStatus(getWeekWindow(rows, "2026-09-09", 2, "2026-09-01"), weeklyFoods)
+    const snapshot = JSON.stringify(rows)
+
+    const progress = new Map([["Cashew", makeFoodProgress({ foodName: "Cashew", week: 1, day: 1, completedDays: 0, anchorAt: "2026-08-31T00:00:00.000Z" })]])
+    recomputeFoodProgressFromHistory(schedule, rows, progress, new Set())
+
+    expect(JSON.stringify(rows)).toBe(snapshot)
+    const after = getWeeklyFoodStatus(getWeekWindow(rows, "2026-09-09", 2, "2026-09-01"), weeklyFoods)
+    expect([...after.givenDates]).toEqual([...before.givenDates])
+    expect(after.givenDates.get("Sesame")).toEqual(["2026-09-08"])
+    expect(after.givenDates.get("Flax")).toEqual(["2026-09-09"])
   })
 })

@@ -1,4 +1,4 @@
-import { ParsedSchedule, TreatmentFood, TreatmentWeek, FoodProgress, RecommendedFood, RampStep, RampTreatmentFood, RampMaintenanceFood, ReactionRamp, RampDoseOverride, DoseLogDay, PreviousRamp } from "./types"
+import { ParsedSchedule, TreatmentFood, TreatmentWeek, FoodProgress, RecommendedFood, RampStep, RampTreatmentFood, RampMaintenanceFood, ReactionRamp, RampDoseOverride, DoseLogDay, PreviousRamp, WeeklyFood } from "./types"
 
 export const MS_PER_DAY = 1000 * 60 * 60 * 24
 
@@ -529,6 +529,77 @@ export function classifyDoseLogDay(entry: DoseLogDay, fallbackSchedule: ParsedSc
   const allMedsChecked = medicationKeys.every(k => entry.checkedFoods[k])
 
   return allMaintenanceChecked && allMedsChecked ? "complete" : "treatment-complete"
+}
+
+export interface WeeklyFoodStatus {
+  /** Weekly food name → ascending dose_dates in the window with a give. */
+  givenDates: Map<string, string[]>
+  givenCount: number
+  total: number
+  /** Every schedule weekly food has ≥1 give. False for an empty list. */
+  allGiven: boolean
+}
+
+function hasWeeklyGive(row: DoseLogDay): boolean {
+  return Object.entries(row.checkedFoods).some(([key, val]) => val && key.startsWith("morning-weekly-"))
+}
+
+/**
+ * The dose_log rows forming targetDate's treatment week: the maximal run of
+ * consecutive rows (sorted by dose_date; calendar gaps ignored) around
+ * targetDate whose `week` equals targetWeek. A new treatment week number is
+ * the Day-1 reset. A frozen position just stretches the run.
+ *
+ * Rows are kept on the same side of cycleStartDate as targetDate.
+ *
+ * A synthetic gap-fill row (isSyntheticGapTimestamp) with no weekly gives is
+ * skipped over, not treated as a boundary: the walk continues past it, so its
+ * calendar-derived `week` (which can disagree with the real treatment week
+ * after a skipped day) can never end or split the run. It is left out of the
+ * result because it has no gives to contribute. The target row itself is
+ * always kept.
+ */
+export function getWeekWindow(
+  rows: DoseLogDay[],
+  targetDate: string,
+  targetWeek: number,
+  cycleStartDate: string
+): DoseLogDay[] {
+  const targetInCycle = targetDate >= cycleStartDate
+  const sorted = rows
+    .filter(r => (r.doseDate >= cycleStartDate) === targetInCycle)
+    .filter(r => r.doseDate === targetDate || !(isSyntheticGapTimestamp(r) && !hasWeeklyGive(r)))
+    .sort((a, b) => (a.doseDate < b.doseDate ? -1 : a.doseDate > b.doseDate ? 1 : 0))
+
+  let at = sorted.findIndex(r => r.doseDate >= targetDate)
+  if (at === -1) at = sorted.length
+  let lo = at
+  let hi = sorted[at]?.doseDate === targetDate ? at + 1 : at
+  while (lo > 0 && sorted[lo - 1].week === targetWeek) lo--
+  while (hi < sorted.length && sorted[hi].week === targetWeek) hi++
+  return sorted.slice(lo, hi)
+}
+
+export function getWeeklyFoodStatus(windowRows: DoseLogDay[], weeklyFoods: WeeklyFood[]): WeeklyFoodStatus {
+  const givenDates = new Map<string, string[]>()
+  for (const food of weeklyFoods) {
+    const key = `morning-weekly-${food.name}`
+    givenDates.set(food.name, windowRows.filter(r => r.checkedFoods[key]).map(r => r.doseDate).sort())
+  }
+  const givenCount = weeklyFoods.filter(f => (givenDates.get(f.name) ?? []).length > 0).length
+  return {
+    givenDates,
+    givenCount,
+    total: weeklyFoods.length,
+    allGiven: weeklyFoods.length > 0 && givenCount === weeklyFoods.length,
+  }
+}
+
+/** "Given Sun, Tue" for gives on days other than targetDate; null if none. */
+export function formatGivenTag(dates: string[], targetDate: string | null): string | null {
+  const others = dates.filter(d => d !== targetDate)
+  if (others.length === 0) return null
+  return "Given " + others.map(d => parseDateOnly(d).toLocaleDateString("en-US", { weekday: "short" })).join(", ")
 }
 
 /** How far back the Today tab can step, in calendar days. */
