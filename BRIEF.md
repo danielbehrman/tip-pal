@@ -7,7 +7,7 @@ Tip Pal — a daily dosing assistant for families in food allergy tolerance indu
 Phase: Phase 4 — Engagement — Weekly Maintenance Foods tracker (PM ticket + Architect plan done; awaiting Project Owner plan confirmation)
 Mode: Active Build
 Last Updated: 2026-10-14
-Blocker: Project Owner confirmation of `plans/PHASE-4-WEEKLY-FOODS.md`, including acceptance of the gap-fill-row residual risk (Architect decision 1). `fix/today-date-nav` push/deploy decision still open (merged to local `main`, not pushed).
+Blocker: Project Owner review of the 2026-10-14 plan amendment (commit `5f20b7f`). Plan confirmed with conditions; gap-fill-row residual risk accepted 2026-10-14 (Architect decision 1, QA item 16). `fix/today-date-nav` push/deploy decision still open (merged to local `main`, not pushed).
 Next Action: On plan confirmation, Dev executes `plans/PHASE-4-WEEKLY-FOODS.md` Tasks 1–7 on `feat/weekly-foods-tracker`, then Reviewer → QA → Project Owner UI sign-off.
 
 ## Product Goal
