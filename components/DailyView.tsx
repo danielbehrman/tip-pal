@@ -150,7 +150,6 @@ export default function DailyView({
   const pastEntry = view.kind === "past" ? view.entry : null
   const viewSchedule = pastEntry?.scheduleSnapshot ?? schedule
   const viewWeek = view.kind === "past" ? (pastEntry?.week ?? currentWeek) : view.week
-  const viewDay = view.kind === "past" ? (pastEntry?.day ?? currentDay) : view.day
   const viewChecked = view.kind === "today" ? checkedFoods : (pastEntry?.checkedFoods ?? {})
   // Per-food progress and ramp overrides describe *today's* doses — for any
   // other day, fall back to the plain schedule dose for that day's week.
@@ -443,7 +442,6 @@ export default function DailyView({
             <>
               <MorningSection
                 schedule={viewSchedule}
-                currentDay={viewDay}
                 checkedFoods={viewChecked}
                 onCheck={handleCheck}
                 isFutureDay={isFutureDay}

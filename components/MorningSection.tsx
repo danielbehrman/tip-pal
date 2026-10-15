@@ -1,87 +1,23 @@
 "use client"
 
-import { ParsedSchedule, FoodGroup, MaintenanceFood, WeeklyFood, Medication, RampDoseOverride } from "@/lib/types"
+import type { ReactNode } from "react"
+import { ParsedSchedule, FoodGroup, Medication, RampDoseOverride } from "@/lib/types"
 import { getMedicationSessions } from "@/lib/schedule"
+import { buildMorningItems } from "@/lib/morningItems"
 import FoodItem from "./FoodItem"
 import FoodGroupRow from "./FoodGroupRow"
 import SectionHeader from "./ui/SectionHeader"
 
 interface MorningSectionProps {
   schedule: ParsedSchedule
-  currentDay: number
   checkedFoods: Record<string, boolean>
   onCheck: (key: string, val: boolean) => void
   isFutureDay: boolean
   isPastDay: boolean
   foodGroups: FoodGroup[]
   maintenanceRampOverrides?: Map<string, RampDoseOverride>
-}
-
-export type MorningItem =
-  | { type: "standalone"; food: MaintenanceFood; prefix: "morning" }
-  | { type: "weekly"; food: WeeklyFood; prefix: "morning-weekly" }
-  | { type: "group"; group: FoodGroup; foods: Array<{ food: MaintenanceFood | WeeklyFood; prefix: "morning" | "morning-weekly" }> }
-
-export function buildMorningItems(
-  maintenanceFoods: MaintenanceFood[],
-  weeklyFoods: WeeklyFood[],
-  showWeekly: boolean,
-  groups: FoodGroup[]
-): MorningItem[] {
-  const foodToGroup = new Map<string, FoodGroup>()
-  for (const group of groups) {
-    for (const name of group.foodNames) foodToGroup.set(name, group)
-  }
-
-  const groupFoodsMap = new Map<string, Array<{ food: MaintenanceFood | WeeklyFood; prefix: "morning" | "morning-weekly" }>>()
-  const emittedGroups = new Set<string>()
-
-  function getGroupFoods(group: FoodGroup) {
-    if (groupFoodsMap.has(group.id)) return groupFoodsMap.get(group.id)!
-    const result: Array<{ food: MaintenanceFood | WeeklyFood; prefix: "morning" | "morning-weekly" }> = []
-    for (const food of maintenanceFoods) {
-      if (group.foodNames.includes(food.name)) result.push({ food, prefix: "morning" })
-    }
-    if (showWeekly) {
-      for (const food of weeklyFoods) {
-        if (group.foodNames.includes(food.name)) result.push({ food, prefix: "morning-weekly" })
-      }
-    }
-    groupFoodsMap.set(group.id, result)
-    return result
-  }
-
-  const items: MorningItem[] = []
-
-  for (const food of maintenanceFoods) {
-    const group = foodToGroup.get(food.name)
-    if (group) {
-      if (!emittedGroups.has(group.id)) {
-        emittedGroups.add(group.id)
-        const foods = getGroupFoods(group)
-        if (foods.length > 0) items.push({ type: "group", group, foods })
-      }
-    } else {
-      items.push({ type: "standalone", food, prefix: "morning" })
-    }
-  }
-
-  if (showWeekly) {
-    for (const food of weeklyFoods) {
-      const group = foodToGroup.get(food.name)
-      if (group) {
-        if (!emittedGroups.has(group.id)) {
-          emittedGroups.add(group.id)
-          const foods = getGroupFoods(group)
-          if (foods.length > 0) items.push({ type: "group", group, foods })
-        }
-      } else {
-        items.push({ type: "weekly", food, prefix: "morning-weekly" })
-      }
-    }
-  }
-
-  return items
+  /** Rendered after the daily maintenance foods, before morning meds. */
+  weeklySection?: ReactNode
 }
 
 function getMorningMedications(medications: Medication[] | undefined): Medication[] {
@@ -91,21 +27,15 @@ function getMorningMedications(medications: Medication[] | undefined): Medicatio
 
 export default function MorningSection({
   schedule,
-  currentDay,
   checkedFoods,
   onCheck,
   isFutureDay,
   isPastDay,
   foodGroups,
   maintenanceRampOverrides = new Map(),
+  weeklySection,
 }: MorningSectionProps) {
-  const showWeekly = currentDay === 7
-  const items = buildMorningItems(
-    schedule.maintenanceFoods,
-    schedule.weeklyFoods,
-    showWeekly,
-    foodGroups
-  )
+  const items = buildMorningItems(schedule.maintenanceFoods, foodGroups)
   const morningMeds = getMorningMedications(schedule.medications)
 
   // Count: all food items (groups count as 1) + medications
@@ -129,9 +59,8 @@ export default function MorningSection({
               />
             )
           }
-          const isWeekly = item.type === "weekly"
           const key = `${item.prefix}-${item.food.name}`
-          const rampOverride = item.type === "standalone" ? maintenanceRampOverrides.get(item.food.name) : undefined
+          const rampOverride = maintenanceRampOverrides.get(item.food.name)
           return (
             <FoodItem
               key={key}
@@ -139,9 +68,9 @@ export default function MorningSection({
               dose={rampOverride?.dose ?? item.food.dose}
               unit={rampOverride?.unit ?? item.food.unit}
               prepNote={item.food.prepNote ?? null}
-              capped={"capped" in item.food ? item.food.capped : false}
+              capped={item.food.capped}
               session="morning"
-              isWeekly={isWeekly}
+              isWeekly={false}
               isContinuing={false}
               checked={!!checkedFoods[key]}
               disabled={isFutureDay || isPastDay}
@@ -149,6 +78,7 @@ export default function MorningSection({
             />
           )
         })}
+        {weeklySection}
         {morningMeds.map(med => {
           const key = `morning-med-${med.name}`
           return (

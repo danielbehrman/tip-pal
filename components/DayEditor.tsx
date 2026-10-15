@@ -28,7 +28,7 @@ import {
   appendPreviousRamp,
 } from "@/lib/supabase"
 import FoodItem from "@/components/FoodItem"
-import { buildMorningItems, MorningItem } from "./MorningSection"
+import { buildMorningItems, MorningItem } from "@/lib/morningItems"
 import FoodGroupRow from "./FoodGroupRow"
 
 interface DayEditorProps {
@@ -74,17 +74,10 @@ export default function DayEditor({ entry, fallbackSchedule, onClose, onSaved, f
   }, [entry.id])
 
   const treatmentEntries = getTreatmentFoodsForWeek(s, entry.week)
-  const maintenanceRows: Row[] = [
-    ...s.maintenanceFoods.map(f => ({
-      key: `morning-${f.name}`, name: f.name, dose: f.dose, unit: f.unit, session: "morning" as const, isEdgeFood: false,
-    })),
-    ...(entry.day === 7
-      ? s.weeklyFoods.map(f => ({
-          key: `morning-weekly-${f.name}`, name: f.name, dose: f.dose, unit: f.unit, session: "morning" as const, isEdgeFood: false,
-        }))
-      : []),
-  ]
-  const morningItems: MorningItem[] = buildMorningItems(s.maintenanceFoods, s.weeklyFoods, entry.day === 7, foodGroups)
+  const maintenanceRows: Row[] = s.maintenanceFoods.map(f => ({
+    key: `morning-${f.name}`, name: f.name, dose: f.dose, unit: f.unit, session: "morning" as const, isEdgeFood: false,
+  }))
+  const morningItems: MorningItem[] = buildMorningItems(s.maintenanceFoods, foodGroups)
   const medicationRows: Row[] = (s.medications ?? []).flatMap(med =>
     getMedicationSessions(med.frequency).map(session => ({
       key: `${session}-med-${med.name}`, name: med.name, dose: med.dose, unit: med.unit, session: "med" as const, isEdgeFood: false,
@@ -326,7 +319,6 @@ export default function DayEditor({ entry, fallbackSchedule, onClose, onSaved, f
                   />
                 )
               }
-              const isWeekly = item.type === "weekly"
               const key = `${item.prefix}-${item.food.name}`
               return (
                 <FoodItem
@@ -335,9 +327,9 @@ export default function DayEditor({ entry, fallbackSchedule, onClose, onSaved, f
                   dose={item.food.dose}
                   unit={item.food.unit}
                   prepNote={item.food.prepNote ?? null}
-                  capped={"capped" in item.food ? item.food.capped : false}
+                  capped={item.food.capped}
                   session="morning"
-                  isWeekly={isWeekly}
+                  isWeekly={false}
                   isContinuing={false}
                   checked={!!draft[key]}
                   disabled={!editing}
