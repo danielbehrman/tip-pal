@@ -4,11 +4,11 @@
 Tip Pal — a daily dosing assistant for families in food allergy tolerance induction programs.
 
 ## Current Status
-Phase: Phase 4 — Engagement — Weekly Maintenance Foods tracker (Dev done; Reviewer PASS; automated QA PASS; awaiting Project Owner UI sign-off)
+Phase: Phase 4 — Engagement — Weekly Maintenance Foods tracker (Tasks 1 to 7 built, Reviewer PASS; repeat-give prompt amendment planned as Tasks 8 to 10, awaiting Project Owner go)
 Mode: Active Build
-Last Updated: 2026-10-15
-Blocker: Project Owner UI sign-off on a real screen (done tint, "N of M this week" badge, protan grayscale check) plus the on-device QA items. Decisions needed on Reviewer L1/L2/L3 (Known Bugs table). Nothing pushed; `fix/today-date-nav` push/deploy decision still open (merged to local `main`, not pushed).
-Next Action: Project Owner runs the UI checklist on `feat/weekly-foods-tracker` locally against the test family and decides L1/L2/L3.
+Last Updated: 2026-10-17
+Blocker: Project Owner go on the 2026-10-17 amendment, including the spec rule 10.3 gap (group tap when every member was given elsewhere). The earlier message with the advancement/buffer questions and the L1/L2 consolidation instructions never reached the session; needs resending. UI sign-off still pending. `fix/today-date-nav` push/deploy decision still open (merged to local `main`, not pushed).
+Next Action: On go, Dev executes plan Tasks 8 to 10, then Reviewer, QA, and hand back for UI sign-off.
 
 ## Product Goal
 Publish on Apple App Store and Google Play. Open source the repo for self-hosting. Optional donation model via milestone email — no subscription, no paywall. Differentiate from Tolerance Tracker 2 on: AI-powered schedule parsing, open source, and free.
@@ -956,21 +956,23 @@ Key spec: TBD — depends on Capacitor wrapper from Phase 3.
 - **Digital Food Passport (P2):** Stamp-style UI for each food cleared at a challenge visit. "Cleared" = introduced at challenge and graduated to maintenance — sourced from plan of care parse, not dose log. Visual progress artifact for a multi-year program.
 - **Appointment day copy bug (P1, stable/maintenance):** Appointment day card shows "Today is Visit [N]" — stale since the new visit number isn't known until the new plan of care is parsed. Fix: show "Today is an appointment day" with no visit number. Copy change only, no data model changes.
 - **Prod/staging Supabase environment split (deferred 2026-09-13):** a second free Supabase project (org already has headroom — 2 active free projects allowed, 1 in use) as a safe rehearsal space for schema/migration changes, so a risky migration is never tried against the real family's data first. Explicitly not a blocker for App Store submission — see "iOS App Store Publishing" above. Revisit before the next migration of that risk class.
-- **Weekly Maintenance Foods tracker (Phase 4, decided 2026-10-13/14, spec: `docs/superpowers/specs/2026-10-13-weekly-foods-tracker-design.md`)**
+- **Weekly Maintenance Foods tracker (Phase 4, decided 2026-10-13/14, repeat-give prompt added 2026-10-17, spec: `docs/superpowers/specs/2026-10-13-weekly-foods-tracker-design.md`)**
   - **Goal:** Log weekly foods on any day(s) of the treatment week instead of only on cycle Day 7.
   - **Acceptance criteria:**
     1. When the schedule has weekly foods, every day's Morning section shows a "Weekly maintenance foods" row, collapsed by default and expandable.
     2. Expanded, each weekly food (and each weekly group) has a checkbox meaning "given today", saved to that day's `dose_log.checked_foods` as `morning-weekly-<name>`.
     3. The header shows a count badge "N of M this week" with no checkbox shape and no interaction. It shows done only when every weekly food has ≥1 give in the current week.
-    4. A food given on an earlier day of the week shows a "Given <weekday>" text tag and a done tint (differs by luminance, not just hue) on later days; its "given today" box stays empty; tapping it adds a give for today.
+    4. A food given on an earlier day of the week shows a "Given <weekday>" text tag and a done tint (differs by luminance, not just hue) on later days. Its "given today" box stays empty.
     5. Unchecking removes only that day's give. The food stays given if another day in the week has it. The header reverts if that was the only give.
     6. The week is the run of `dose_log` rows sharing the same treatment week number within the current cycle; a new treatment Day 1 starts a new week. A frozen position stretches the week.
-    7. A weekly group's check writes a give for each member for that day; unchecking removes only that day's gives.
+    7. Tapping a weekly group's checkbox never prompts. It writes a give for today only for members with no give this week, leaving members already given alone. If nothing is left to record and some member is checked today, the tap removes today's gives for every member. If every member was given on another day and none today, the tap does nothing (⚠️ GAP, proposed, awaiting Project Owner confirmation). Tapping an individual member inside an expanded weekly group behaves like a standalone weekly food (criterion 11).
     8. Past days are editable in DayEditor and their gives count toward that day's week.
     9. Weekly foods do not affect History status, `is_skipped`, position or buffer.
-    10. If the week's rows fail to load, the section shows "Couldn't load this week" instead of a status.
-  - **Constraints / non-goals:** No schema migration. Groups are all weekly or all daily; mixed groups are out of scope. "Given" is binary per food per day — partial doses and dose amounts are not tracked. No change to position, buffer, or nightly finalization logic.
-  - **Definition of done:** Unit tests for week window, weekly status, `classifyDoseLogDay`, `buildMorningItems`, and gives staying in the correct week after a trailing-edit Save all pass. QA covers every permutation in the spec's Testing section. Reviewer and QA pass. Project Owner UI sign-off received. Deployed to production.
+    10. If the week's rows fail to load, the section shows "Couldn't load this week" instead of a status. Checks then write without a repeat-give prompt.
+    11. Checking a weekly food that already has a give on another day in the current week opens a confirmation, "Already given Sun, Tue. Record another?" (the actual weekday names), with Record and Cancel. Record writes a give for today, and the tag then lists both days. Cancel leaves the box unchecked and writes nothing. The first give of the week never prompts. Unchecking never prompts. The Today tab and DayEditor behave the same.
+    12. The confirmation follows the app's existing bottom-sheet pattern (History delete sheet), not `window.confirm`. It works on mobile (bottom-anchored, safe-area padding, buttons at least 44px tall) and with screen readers (`role="alertdialog"`, `aria-modal`, labelled by its message, focus moves into it and returns to the checkbox, Escape and backdrop tap cancel).
+  - **Constraints / non-goals:** No schema migration. Groups are all weekly or all daily; mixed groups are out of scope. "Given" is binary per food per day. Partial doses and dose amounts are not tracked. No change to position, buffer, or nightly finalization logic.
+  - **Definition of done:** Unit tests for week window, weekly status, `classifyDoseLogDay`, `buildMorningItems`, gives staying in the correct week after a trailing-edit Save, and the repeat-give prompt logic (first give, second give, uncheck, group with some members given, group with none given) all pass. QA covers every permutation in the spec's Testing section. Reviewer and QA pass. Project Owner UI sign-off received. Deployed to production.
 - **Past-week weekly food adherence is not visible in History.** (Tracked gap from Weekly Maintenance Foods tracker, 2026-10-14. Not built.)
 - **Parsing screen UX improvement (flagged 2026-09-18):** users get confused about how to input a plan of care. Needs examples/guidance on the parsing screen showing what a valid plan-of-care paste looks like.
 

@@ -29,6 +29,7 @@
 2. **Cycle boundary for archived days:** rows are kept on the same side of `cycleStartDate` as the target date, so DayEditor on a prior-cycle day still gets a window.
 3. **Weekly food list:** status and rows always use the **current** schedule's `weeklyFoods` (`schedule` in the Today tab, `fallbackSchedule` in DayEditor), never a row's snapshot.
 4. **Header tap:** the header row toggles expand/collapse only. The badge is a text pill.
+5. **Repeat-give confirmation (amendment 2026-10-17, Project Owner decision on spec rule 5, option b).** Tasks 1 to 7 are built and committed. Tasks 8 to 10 add the confirmation. The prompt rule is pure (`lib/schedule.ts`) and applied inside `WeeklyFoodsSection`, so the Today tab and DayEditor share it with no caller changes. The sheet copies the History delete sheet (`app/history/page.tsx:208`), the app's only confirmation pattern, as a new `components/ui/ConfirmSheet.tsx`. History itself is not touched. ⚠️ GAP: a weekly group tap when every member was given on another day and none today does nothing (spec rule 10.3). Proposed, awaiting Project Owner confirmation before Task 9.
 
 ## File Structure
 
@@ -1126,5 +1127,336 @@ Each item is pass/fail:
 14. Trailing-edit Save in DayEditor that changes treatment position: weekly gives stay in the same week afterward.
 15. Protan check: the done header and the given-earlier card are distinguishable in grayscale (screenshot, desaturate). Project Owner confirms at UI sign-off.
 16. Accepted gap (Architect decision 1), test family only: on an auto-filled day whose stored `week` differs from the real treatment week, check a weekly food in DayEditor and Save. Expected and accepted: the give counts toward the row's stored week, not the real one, and the row's `week` is unchanged after Save. Record the observed result. This item passes if the behavior matches this description. It documents the gap and is not a fix.
+17. Repeat-give prompt, Today tab: a food given on an earlier day this week, checked today, shows "Already given <weekdays>. Record another?". Cancel leaves the box empty, and a reload shows no give for today (nothing written).
+18. Record adds today's give: the box is checked and the tag, seen from a later day, lists both days (for example "Given Sun, Tue").
+19. Same as 17 and 18 in DayEditor (Edit mode, then Save). Cancel leaves the draft unchanged.
+20. Group behavior: with one member given earlier this week, tapping the group checkbox records only the other members, with no prompt. Tapping a member that was given earlier inside the expanded group prompts. First give of the week and unchecking never prompt.
+21. Dialog accessibility: VoiceOver announces the message when the sheet opens; focus lands on Cancel; Escape (hardware keyboard) and a backdrop tap cancel; focus returns to the checkbox. On a phone, the sheet sits above the home indicator and both buttons are easy to tap.
 
 - [ ] **Step 4: Update BRIEF.md Current Status** (per CLAUDE.md) and commit.
+
+---
+
+### Task 8: Repeat-give prompt logic (pure functions)
+
+**Files:**
+- Modify: `lib/schedule.ts` (after `formatGivenTag`)
+- Test: `lib/schedule.test.ts` (extend the line-2 import; append)
+
+**Interfaces:**
+- Consumes: `WeeklyFoodStatus` (Task 1).
+- Produces:
+  - `formatWeekdays(dates: string[]): string | null` ("Sun, Tue"; null for none). `formatGivenTag` is rewritten to use it, same output.
+  - `type WeeklyCheckAction = { kind: "write" } | { kind: "confirm"; message: string }`
+  - `weeklyFoodCheckAction(foodName: string, value: boolean, status: WeeklyFoodStatus | null, targetDate: string | null): WeeklyCheckAction`
+  - `weeklyGroupCheckKeys(foodNames: string[], checkedFoods: Record<string, boolean>, status: WeeklyFoodStatus | null, targetDate: string | null): { keys: string[]; value: boolean }`
+
+- [ ] **Step 1: Write the failing tests**
+
+Extend the line-2 import with `weeklyFoodCheckAction, weeklyGroupCheckKeys`. Append:
+
+```ts
+describe("repeat-give prompt", () => {
+  // 2026-09-06 = Sun, 2026-09-08 = Tue, 2026-09-09 = Wed
+  const status = (given: Record<string, string[]>) =>
+    getWeeklyFoodStatus(
+      Object.entries(given).flatMap(([name, ds]) => ds.map(d => wkRow(d, 1, { [`morning-weekly-${name}`]: true }))),
+      weeklyFoods
+    )
+
+  it("first give of the week writes with no prompt", () => {
+    expect(weeklyFoodCheckAction("Sesame", true, status({}), "2026-09-09")).toEqual({ kind: "write" })
+  })
+
+  it("a second give prompts with the other days' weekdays", () => {
+    expect(weeklyFoodCheckAction("Sesame", true, status({ Sesame: ["2026-09-06", "2026-09-08"] }), "2026-09-09"))
+      .toEqual({ kind: "confirm", message: "Already given Sun, Tue. Record another?" })
+  })
+
+  it("a give only on the target day itself does not prompt", () => {
+    expect(weeklyFoodCheckAction("Sesame", true, status({ Sesame: ["2026-09-09"] }), "2026-09-09")).toEqual({ kind: "write" })
+  })
+
+  it("unchecking never prompts", () => {
+    expect(weeklyFoodCheckAction("Sesame", false, status({ Sesame: ["2026-09-06"] }), "2026-09-09")).toEqual({ kind: "write" })
+  })
+
+  it("writes without a prompt when the week failed to load", () => {
+    expect(weeklyFoodCheckAction("Sesame", true, null, "2026-09-09")).toEqual({ kind: "write" })
+  })
+
+  it("group with none given records every member", () => {
+    expect(weeklyGroupCheckKeys(["Sesame", "Flax"], {}, status({}), "2026-09-09"))
+      .toEqual({ keys: ["morning-weekly-Sesame", "morning-weekly-Flax"], value: true })
+  })
+
+  it("group with some members given records only the others", () => {
+    expect(weeklyGroupCheckKeys(["Sesame", "Flax"], {}, status({ Sesame: ["2026-09-06"] }), "2026-09-09"))
+      .toEqual({ keys: ["morning-weekly-Flax"], value: true })
+  })
+
+  it("group with nothing left to record and a member checked today removes today's gives", () => {
+    const today = { "morning-weekly-Flax": true }
+    expect(weeklyGroupCheckKeys(["Sesame", "Flax"], today, status({ Sesame: ["2026-09-06"], Flax: ["2026-09-09"] }), "2026-09-09"))
+      .toEqual({ keys: ["morning-weekly-Flax"], value: false })
+  })
+
+  it("group with every member given elsewhere and none today does nothing", () => {
+    expect(weeklyGroupCheckKeys(["Sesame", "Flax"], {}, status({ Sesame: ["2026-09-06"], Flax: ["2026-09-08"] }), "2026-09-09"))
+      .toEqual({ keys: [], value: true })
+  })
+
+  it("group records every unchecked member when the week failed to load", () => {
+    expect(weeklyGroupCheckKeys(["Sesame", "Flax"], { "morning-weekly-Sesame": true }, null, "2026-09-09"))
+      .toEqual({ keys: ["morning-weekly-Flax"], value: true })
+  })
+})
+```
+
+- [ ] **Step 2: Run to verify failure**
+
+Run: `npx vitest run lib/schedule.test.ts -t "repeat-give"`
+Expected: FAIL, functions not exported.
+
+- [ ] **Step 3: Implement**
+
+Replace `formatGivenTag` with:
+
+```ts
+/** "Sun, Tue" for the given dose dates; null if none. */
+export function formatWeekdays(dates: string[]): string | null {
+  if (dates.length === 0) return null
+  return dates.map(d => parseDateOnly(d).toLocaleDateString("en-US", { weekday: "short" })).join(", ")
+}
+
+/** "Given Sun, Tue" for gives on days other than targetDate; null if none. */
+export function formatGivenTag(dates: string[], targetDate: string | null): string | null {
+  const days = formatWeekdays(dates.filter(d => d !== targetDate))
+  return days ? `Given ${days}` : null
+}
+
+export type WeeklyCheckAction = { kind: "write" } | { kind: "confirm"; message: string }
+
+/**
+ * Spec rule 5: adding a give to a weekly food that already has a give on
+ * another day of the week asks first. The first give, any uncheck, and a
+ * week that failed to load (status null) write straight through.
+ */
+export function weeklyFoodCheckAction(
+  foodName: string,
+  value: boolean,
+  status: WeeklyFoodStatus | null,
+  targetDate: string | null
+): WeeklyCheckAction {
+  if (!value || !status) return { kind: "write" }
+  const days = formatWeekdays((status.givenDates.get(foodName) ?? []).filter(d => d !== targetDate))
+  return days ? { kind: "confirm", message: `Already given ${days}. Record another?` } : { kind: "write" }
+}
+
+/**
+ * Spec rule 10: a weekly group tap never prompts. It records today's give
+ * for members with no give this week; with nothing left to record it
+ * removes today's gives; if every member was given on another day and none
+ * today it does nothing.
+ */
+export function weeklyGroupCheckKeys(
+  foodNames: string[],
+  checkedFoods: Record<string, boolean>,
+  status: WeeklyFoodStatus | null,
+  targetDate: string | null
+): { keys: string[]; value: boolean } {
+  const key = (name: string) => `morning-weekly-${name}`
+  const givenElsewhere = (name: string) =>
+    (status?.givenDates.get(name) ?? []).some(d => d !== targetDate)
+  const toRecord = foodNames.filter(n => !checkedFoods[key(n)] && !givenElsewhere(n))
+  if (toRecord.length > 0) return { keys: toRecord.map(key), value: true }
+  const checkedToday = foodNames.filter(n => checkedFoods[key(n)])
+  if (checkedToday.length > 0) return { keys: checkedToday.map(key), value: false }
+  return { keys: [], value: true }
+}
+```
+
+- [ ] **Step 4: Run all tests**
+
+Run: `npx vitest run`
+Expected: PASS, including the existing `formatGivenTag` tests.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add lib/schedule.ts lib/schedule.test.ts
+git commit -m "feat(schedule): repeat-give prompt rule for weekly foods and groups
+
+Claude-Session: https://claude.ai/code/session_01PLuyDVXXyUeSewp2QTt1QN"
+```
+
+---
+
+### Task 9: `ConfirmSheet` and the prompt in `WeeklyFoodsSection`
+
+**Files:**
+- Create: `components/ui/ConfirmSheet.tsx`
+- Modify: `components/FoodGroupRow.tsx` (optional `onGroupToggle`)
+- Modify: `components/WeeklyFoodsSection.tsx`
+
+**Interfaces:**
+- Consumes: `weeklyFoodCheckAction`, `weeklyGroupCheckKeys` (Task 8).
+- Produces: `default ConfirmSheet(props: { message: string; confirmLabel: string; onConfirm: () => void; onCancel: () => void })`, rendered only while open. `FoodGroupRow` prop `onGroupToggle?: () => void`. `WeeklyFoodsSection` props unchanged.
+
+- [ ] **Step 1: Create `components/ui/ConfirmSheet.tsx`**
+
+```tsx
+"use client"
+
+import { useEffect, useId, useRef } from "react"
+import { createPortal } from "react-dom"
+
+interface ConfirmSheetProps {
+  message: string
+  confirmLabel: string
+  onConfirm: () => void
+  onCancel: () => void
+}
+
+// Bottom-sheet confirmation, same look as the History delete sheet
+// (app/history/page.tsx). Portaled to body at z-80 so it sits above
+// DayEditor's full-screen layer (z-70).
+export default function ConfirmSheet({ message, confirmLabel, onConfirm, onCancel }: ConfirmSheetProps) {
+  const labelId = useId()
+  const cancelRef = useRef<HTMLButtonElement>(null)
+  const confirmRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    const returnTo = document.activeElement as HTMLElement | null
+    cancelRef.current?.focus()
+    return () => returnTo?.focus()
+  }, [])
+
+  function onKeyDown(e: React.KeyboardEvent) {
+    if (e.key === "Escape") {
+      e.preventDefault()
+      onCancel()
+    } else if (e.key === "Tab") {
+      // Two buttons only: keep focus inside the sheet.
+      e.preventDefault()
+      const next = document.activeElement === cancelRef.current ? confirmRef.current : cancelRef.current
+      next?.focus()
+    }
+  }
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[80] flex items-end"
+      style={{ background: "rgba(0,0,0,0.4)" }}
+      onClick={e => { if (e.target === e.currentTarget) onCancel() }}
+    >
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={labelId}
+        onKeyDown={onKeyDown}
+        className="bg-white w-full rounded-t-2xl px-6 pt-6"
+        style={{ paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 24px)" }}
+      >
+        <p id={labelId} className="text-base font-semibold mb-5" style={{ color: "var(--color-text-primary)" }}>
+          {message}
+        </p>
+        <div className="flex gap-3">
+          <button
+            ref={confirmRef}
+            type="button"
+            className="flex-1 min-h-[44px] py-3 rounded-xl text-sm font-semibold"
+            style={{ background: "var(--color-primary-mid)", color: "#fff" }}
+            onClick={onConfirm}
+          >
+            {confirmLabel}
+          </button>
+          <button
+            ref={cancelRef}
+            type="button"
+            className="flex-1 min-h-[44px] py-3 rounded-xl text-sm font-semibold"
+            style={{ background: "var(--color-primary-border)", color: "var(--color-text-primary)" }}
+            onClick={onCancel}
+          >
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  )
+}
+```
+
+- [ ] **Step 2: `FoodGroupRow` optional group handler**
+
+Add to the props interface:
+
+```ts
+  /** Replaces the default all-or-nothing group toggle (weekly groups, spec rule 10). */
+  onGroupToggle?: () => void
+```
+
+Add `onGroupToggle` to the destructured params. At the top of `handleGroupCheck`, add `if (onGroupToggle) return onGroupToggle()`.
+
+- [ ] **Step 3: Apply the prompt in `WeeklyFoodsSection`**
+
+1. Imports: change the `@/lib/schedule` import to `import { WeeklyFoodStatus, formatGivenTag, weeklyFoodCheckAction, weeklyGroupCheckKeys } from "@/lib/schedule"`. Add `import ConfirmSheet from "./ui/ConfirmSheet"`.
+2. After `const [expanded, setExpanded] = useState(false)`, add `const [pending, setPending] = useState<{ key: string; message: string } | null>(null)` (before the `weeklyFoods.length === 0` early return).
+3. After `givenElsewhere`, add:
+
+```ts
+  // Spec rule 5: a repeat give this week asks first. Cancel writes nothing.
+  function checkFood(key: string, val: boolean) {
+    const name = key.slice("morning-weekly-".length)
+    const action = weeklyFoodCheckAction(name, val, s, targetDate)
+    if (action.kind === "confirm") setPending({ key, message: action.message })
+    else onCheck(key, val)
+  }
+```
+
+4. On `<FoodGroupRow ...>`: change `onCheck={onCheck}` to `onCheck={checkFood}` and add:
+
+```tsx
+                  onGroupToggle={() => {
+                    const { keys, value } = weeklyGroupCheckKeys(names, checkedFoods, s, targetDate)
+                    keys.forEach(k => onCheck(k, value))
+                  }}
+```
+
+5. On the standalone `<FoodItem ...>`: change `onChange={val => onCheck(key, val)}` to `onChange={val => checkFood(key, val)}`.
+6. Just before the outer closing `</div>`, add:
+
+```tsx
+      {pending && (
+        <ConfirmSheet
+          message={pending.message}
+          confirmLabel="Record"
+          onConfirm={() => { onCheck(pending.key, true); setPending(null) }}
+          onCancel={() => setPending(null)}
+        />
+      )}
+```
+
+- [ ] **Step 4: Typecheck, test, build**
+
+Run: `npx tsc --noEmit && npx vitest run && npm run build`
+Expected: clean.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add components/ui/ConfirmSheet.tsx components/FoodGroupRow.tsx components/WeeklyFoodsSection.tsx
+git commit -m "feat(weekly): confirm before recording a repeat weekly give
+
+Claude-Session: https://claude.ai/code/session_01PLuyDVXXyUeSewp2QTt1QN"
+```
+
+---
+
+### Task 10: Verification for the amendment
+
+- [ ] Rerun Task 7 Steps 1 and 2.
+- [ ] Add QA scenario tests for items 17 to 20 to `lib/weeklyFoods.qa.test.ts` (prompt rule through the Today and DayEditor overlays).
+- [ ] Reviewer gate on Tasks 8 and 9, then QA items 17 to 21 (on-device items go to Project Owner UI sign-off).
+- [ ] Update BRIEF.md Current Status and commit.
