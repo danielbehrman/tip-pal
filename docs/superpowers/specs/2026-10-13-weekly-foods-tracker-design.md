@@ -44,7 +44,8 @@ Rejected: a new `weekly_food_gives` table (second source of truth, migration, du
 
 Pure function in `lib/schedule.ts`. Signature: `getWeekWindow(rows, targetDate, targetWeek, cycleStartDate)`, returning the window's `DoseLogDay[]`.
 
-- Consider only rows with `doseDate >= cycleStartDate`, sorted ascending by `doseDate`.
+- Consider only rows on the same side of `cycleStartDate` as `targetDate` (so a prior-cycle day opened in DayEditor still gets its own week), sorted ascending by `doseDate`.
+- An auto-filled gap row (`isSyntheticGapTimestamp`) with no weekly gives is skipped over, not treated as a boundary, because its stored `week` can be wrong. The target row itself is always kept. An auto-filled row that has gives keeps its stored `week` (accepted gap, plan Architect decision 1).
 - The window is the maximal run of consecutive rows (in that sorted list; calendar gaps between rows are ignored, not treated as boundaries) that contains `targetDate`'s position and where every row has `week === targetWeek`.
 - If no row exists for `targetDate` (e.g. Today before its first tap), the run is anchored at where `targetDate` would sort, and the target day contributes no gives unless overlaid by the caller.
 - Walks both backward and forward from the target (forward matters for past days in a past week).
