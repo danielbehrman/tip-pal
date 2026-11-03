@@ -2,10 +2,11 @@
 
 import { useState } from "react"
 import { FoodGroup, WeeklyFood } from "@/lib/types"
-import { WeeklyFoodStatus, formatGivenTag } from "@/lib/schedule"
+import { WeeklyFoodStatus, formatGivenTag, weeklyFoodCheckAction, weeklyGroupCheckKeys } from "@/lib/schedule"
 import { buildWeeklyItems } from "@/lib/morningItems"
 import FoodItem from "./FoodItem"
 import FoodGroupRow from "./FoodGroupRow"
+import ConfirmSheet from "./ui/ConfirmSheet"
 
 export type WeeklySectionStatus =
   | { kind: "ok"; status: WeeklyFoodStatus }
@@ -34,6 +35,7 @@ export default function WeeklyFoodsSection({
   onCheck,
 }: WeeklyFoodsSectionProps) {
   const [expanded, setExpanded] = useState(false)
+  const [pending, setPending] = useState<{ key: string; message: string } | null>(null)
   if (weeklyFoods.length === 0) return null
 
   const items = buildWeeklyItems(weeklyFoods, foodGroups)
@@ -42,6 +44,14 @@ export default function WeeklyFoodsSection({
 
   function givenElsewhere(name: string): string[] {
     return (s?.givenDates.get(name) ?? []).filter(d => d !== targetDate)
+  }
+
+  // Spec rule 5: a repeat give this week asks first. Cancel writes nothing.
+  function checkFood(key: string, val: boolean) {
+    const name = key.slice("morning-weekly-".length)
+    const action = weeklyFoodCheckAction(name, val, s, targetDate)
+    if (action.kind === "confirm") setPending({ key, message: action.message })
+    else onCheck(key, val)
   }
 
   return (
@@ -103,7 +113,11 @@ export default function WeeklyFoodsSection({
                   foods={item.foods}
                   checkedFoods={checkedFoods}
                   disabled={disabled}
-                  onCheck={onCheck}
+                  onCheck={checkFood}
+                  onGroupToggle={() => {
+                    const { keys, value } = weeklyGroupCheckKeys(names, checkedFoods, s, targetDate)
+                    keys.forEach(k => onCheck(k, value))
+                  }}
                   givenTag={formatGivenTag(dates, targetDate) ?? undefined}
                   given={names.every(n => givenElsewhere(n).length > 0)}
                 />
@@ -122,12 +136,20 @@ export default function WeeklyFoodsSection({
                 isWeekly
                 checked={!!checkedFoods[key]}
                 disabled={disabled}
-                onChange={val => onCheck(key, val)}
+                onChange={val => checkFood(key, val)}
                 givenTag={formatGivenTag(givenElsewhere(item.food.name), targetDate) ?? undefined}
               />
             )
           })}
         </div>
+      )}
+      {pending && (
+        <ConfirmSheet
+          message={pending.message}
+          confirmLabel="Record"
+          onConfirm={() => { onCheck(pending.key, true); setPending(null) }}
+          onCancel={() => setPending(null)}
+        />
       )}
     </div>
   )

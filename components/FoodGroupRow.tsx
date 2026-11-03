@@ -16,6 +16,8 @@ interface FoodGroupRowProps {
   givenTag?: string
   /** Every member already given on another day this week. Drives the tint. */
   given?: boolean
+  /** Replaces the default all-or-nothing group toggle (weekly groups, spec rule 10). */
+  onGroupToggle?: () => void
 }
 
 export default function FoodGroupRow({
@@ -27,6 +29,7 @@ export default function FoodGroupRow({
   maintenanceRampOverrides = new Map(),
   givenTag,
   given = false,
+  onGroupToggle,
 }: FoodGroupRowProps) {
   const [expanded, setExpanded] = useState(false)
 
@@ -36,6 +39,7 @@ export default function FoodGroupRow({
   const someChecked = checkedCount > 0 && !allChecked
 
   function handleGroupCheck() {
+    if (onGroupToggle) return onGroupToggle()
     const newVal = !allChecked
     keys.forEach(k => onCheck(k, newVal))
   }
