@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { applyCrossCategoryCredit, treatmentRampDone, treatmentRampActive, advanceRampStepState, getRampOverrides, advanceProgressForDay, resolveRampAfterAdvance, finalizeDayRamp, calculateBufferFromProgress, todayDateString, addDays, advanceFoodProgress, classifyDoseLogDay, recomputeFoodProgressFromHistory, formatDateOnly, isSyntheticGapTimestamp, resolveDayView, dayNavBounds, getWeekWindow, getWeeklyFoodStatus, formatGivenTag } from "./schedule"
+import { applyCrossCategoryCredit, treatmentRampDone, treatmentRampActive, advanceRampStepState, getRampOverrides, advanceProgressForDay, resolveRampAfterAdvance, finalizeDayRamp, calculateBufferFromProgress, todayDateString, addDays, advanceFoodProgress, classifyDoseLogDay, recomputeFoodProgressFromHistory, formatDateOnly, isSyntheticGapTimestamp, resolveDayView, dayNavBounds, getWeekWindow, getWeeklyFoodStatus, formatGivenTag, weeklyFoodCheckAction, weeklyGroupCheckKeys } from "./schedule"
 import { RecommendedFood, ReactionRamp, RampTreatmentFood, RampMaintenanceFood, ParsedSchedule, FoodProgress, DoseLogDay, WeeklyFood } from "./types"
 
 const recommendedFoods: RecommendedFood[] = [
@@ -1270,5 +1270,61 @@ describe("classifyDoseLogDay — weekly foods", () => {
   it("is complete on a non-Day-7 day regardless of weekly keys", () => {
     const entry = makeDoseLogDay({ day: 3, checkedFoods: { ...allDailyChecked, "morning-weekly-Sesame": false }, scheduleSnapshot: scheduleWithWeekly })
     expect(classifyDoseLogDay(entry, scheduleWithWeekly)).toBe("complete")
+  })
+})
+
+describe("repeat-give prompt", () => {
+  // 2026-09-06 = Sun, 2026-09-08 = Tue, 2026-09-09 = Wed
+  const status = (given: Record<string, string[]>) =>
+    getWeeklyFoodStatus(
+      Object.entries(given).flatMap(([name, ds]) => ds.map(d => wkRow(d, 1, { [`morning-weekly-${name}`]: true }))),
+      weeklyFoods
+    )
+
+  it("first give of the week writes with no prompt", () => {
+    expect(weeklyFoodCheckAction("Sesame", true, status({}), "2026-09-09")).toEqual({ kind: "write" })
+  })
+
+  it("a second give prompts with the other days' weekdays", () => {
+    expect(weeklyFoodCheckAction("Sesame", true, status({ Sesame: ["2026-09-06", "2026-09-08"] }), "2026-09-09"))
+      .toEqual({ kind: "confirm", message: "Already given Sun, Tue. Record another?" })
+  })
+
+  it("a give only on the target day itself does not prompt", () => {
+    expect(weeklyFoodCheckAction("Sesame", true, status({ Sesame: ["2026-09-09"] }), "2026-09-09")).toEqual({ kind: "write" })
+  })
+
+  it("unchecking never prompts", () => {
+    expect(weeklyFoodCheckAction("Sesame", false, status({ Sesame: ["2026-09-06"] }), "2026-09-09")).toEqual({ kind: "write" })
+  })
+
+  it("writes without a prompt when the week failed to load", () => {
+    expect(weeklyFoodCheckAction("Sesame", true, null, "2026-09-09")).toEqual({ kind: "write" })
+  })
+
+  it("group with none given records every member", () => {
+    expect(weeklyGroupCheckKeys(["Sesame", "Flax"], {}, status({}), "2026-09-09"))
+      .toEqual({ keys: ["morning-weekly-Sesame", "morning-weekly-Flax"], value: true })
+  })
+
+  it("group with some members given records only the others", () => {
+    expect(weeklyGroupCheckKeys(["Sesame", "Flax"], {}, status({ Sesame: ["2026-09-06"] }), "2026-09-09"))
+      .toEqual({ keys: ["morning-weekly-Flax"], value: true })
+  })
+
+  it("group with nothing left to record and a member checked today removes today's gives", () => {
+    const today = { "morning-weekly-Flax": true }
+    expect(weeklyGroupCheckKeys(["Sesame", "Flax"], today, status({ Sesame: ["2026-09-06"], Flax: ["2026-09-09"] }), "2026-09-09"))
+      .toEqual({ keys: ["morning-weekly-Flax"], value: false })
+  })
+
+  it("group with every member given elsewhere and none today does nothing", () => {
+    expect(weeklyGroupCheckKeys(["Sesame", "Flax"], {}, status({ Sesame: ["2026-09-06"], Flax: ["2026-09-08"] }), "2026-09-09"))
+      .toEqual({ keys: [], value: true })
+  })
+
+  it("group records every unchecked member when the week failed to load", () => {
+    expect(weeklyGroupCheckKeys(["Sesame", "Flax"], { "morning-weekly-Sesame": true }, null, "2026-09-09"))
+      .toEqual({ keys: ["morning-weekly-Flax"], value: true })
   })
 })

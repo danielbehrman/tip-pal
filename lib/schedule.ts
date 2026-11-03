@@ -594,11 +594,56 @@ export function getWeeklyFoodStatus(windowRows: DoseLogDay[], weeklyFoods: Weekl
   }
 }
 
+/** "Sun, Tue" for the given dose dates; null if none. */
+export function formatWeekdays(dates: string[]): string | null {
+  if (dates.length === 0) return null
+  return dates.map(d => parseDateOnly(d).toLocaleDateString("en-US", { weekday: "short" })).join(", ")
+}
+
 /** "Given Sun, Tue" for gives on days other than targetDate; null if none. */
 export function formatGivenTag(dates: string[], targetDate: string | null): string | null {
-  const others = dates.filter(d => d !== targetDate)
-  if (others.length === 0) return null
-  return "Given " + others.map(d => parseDateOnly(d).toLocaleDateString("en-US", { weekday: "short" })).join(", ")
+  const days = formatWeekdays(dates.filter(d => d !== targetDate))
+  return days ? `Given ${days}` : null
+}
+
+export type WeeklyCheckAction = { kind: "write" } | { kind: "confirm"; message: string }
+
+/**
+ * Spec rule 5: adding a give to a weekly food that already has a give on
+ * another day of the week asks first. The first give, any uncheck, and a
+ * week that failed to load (status null) write straight through.
+ */
+export function weeklyFoodCheckAction(
+  foodName: string,
+  value: boolean,
+  status: WeeklyFoodStatus | null,
+  targetDate: string | null
+): WeeklyCheckAction {
+  if (!value || !status) return { kind: "write" }
+  const days = formatWeekdays((status.givenDates.get(foodName) ?? []).filter(d => d !== targetDate))
+  return days ? { kind: "confirm", message: `Already given ${days}. Record another?` } : { kind: "write" }
+}
+
+/**
+ * Spec rule 10: a weekly group tap never prompts. It records today's give
+ * for members with no give this week; with nothing left to record it
+ * removes today's gives; if every member was given on another day and none
+ * today it does nothing (rule 10.3, pending Project Owner confirmation).
+ */
+export function weeklyGroupCheckKeys(
+  foodNames: string[],
+  checkedFoods: Record<string, boolean>,
+  status: WeeklyFoodStatus | null,
+  targetDate: string | null
+): { keys: string[]; value: boolean } {
+  const key = (name: string) => `morning-weekly-${name}`
+  const givenElsewhere = (name: string) =>
+    (status?.givenDates.get(name) ?? []).some(d => d !== targetDate)
+  const toRecord = foodNames.filter(n => !checkedFoods[key(n)] && !givenElsewhere(n))
+  if (toRecord.length > 0) return { keys: toRecord.map(key), value: true }
+  const checkedToday = foodNames.filter(n => checkedFoods[key(n)])
+  if (checkedToday.length > 0) return { keys: checkedToday.map(key), value: false }
+  return { keys: [], value: true }
 }
 
 /** How far back the Today tab can step, in calendar days. */
