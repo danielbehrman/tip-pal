@@ -4,11 +4,11 @@
 Tip Pal — a daily dosing assistant for families in food allergy tolerance induction programs.
 
 ## Current Status
-Phase: Phase 4 — Engagement — Weekly Maintenance Foods tracker (Tasks 1 to 7 built, Reviewer PASS; repeat-give prompt amendment planned as Tasks 8 to 10, awaiting Project Owner go)
+Phase: Phase 4 — Engagement — Weekly Maintenance Foods tracker (Tasks 1 to 10 built, including the repeat-give prompt; Reviewer PASS, automated QA PASS; awaiting Project Owner UI sign-off)
 Mode: Active Build
-Last Updated: 2026-10-17
-Blocker: Project Owner go on the 2026-10-17 amendment, including the spec rule 10.3 gap (group tap when every member was given elsewhere). The earlier message with the advancement/buffer questions and the L1/L2 consolidation instructions never reached the session; needs resending. UI sign-off still pending. `fix/today-date-nav` push/deploy decision still open (merged to local `main`, not pushed).
-Next Action: On go, Dev executes plan Tasks 8 to 10, then Reviewer, QA, and hand back for UI sign-off.
+Last Updated: 2026-11-03
+Blocker: Project Owner UI sign-off (on-device QA items 4, 7, 10 to 12, 15, 16, 21). Spec rule 10.3 (group tap when every member was given on another day and none today does nothing) is built as proposed and still needs Project Owner confirmation; one function branch to change if not. The earlier message with the advancement/buffer questions and the L1/L2 consolidation instructions never reached the session; needs resending. `fix/today-date-nav` push/deploy decision still open (merged to local `main`, not pushed).
+Next Action: Project Owner runs the on-device QA items on the test family and gives UI sign-off, confirms rule 10.3, and resends the advancement/buffer message.
 
 ## Product Goal
 Publish on Apple App Store and Google Play. Open source the repo for self-hosting. Optional donation model via milestone email — no subscription, no paywall. Differentiate from Tolerance Tracker 2 on: AI-powered schedule parsing, open source, and free.
@@ -142,6 +142,7 @@ Target schema for Phase 3 parser update. Adds `recommendedFoods` and `medication
 | Weekly foods: after a trailing edit moves treatment position back across a week boundary, Today's week window stops at a later row's stored `week`, so earlier gives from the real week stop counting (Reviewer L1, reproduced in `lib/weeklyFoods.qa.test.ts`). Same root cause as the gap-fill row bug: stored `dose_log.week` is never rewritten. | Low | Weekly foods Reviewer gate, 2026-10-15 | Open — needs Project Owner decision: accept, or fix in a separate ticket. |
 | Weekly foods: viewing an auto-filled day whose stored `week` is wrong shows that day's week alone, so the badge reads low (Reviewer L2, reproduced in `lib/weeklyFoods.qa.test.ts`). Display only. Same root cause. | Low | Weekly foods Reviewer gate, 2026-10-15 | Open — needs Project Owner decision: extend the 2026-10-14 gap acceptance, or fix in a separate ticket. |
 | Weekly foods: the nightly reaction-ramp advance fires on any checked key, so a day where only a weekly food was given now advances `rampDay` (Reviewer L3). Same rule maintenance-only taps already follow; code unchanged. | Low | Weekly foods Reviewer gate, 2026-10-15 | Awareness — Project Owner to confirm intended. |
+| Weekly foods repeat-give sheet: iOS Safari does not focus a button on tap, so when the sheet closes, focus may return to the page body instead of the tapped checkbox for touch users. Keyboard focus return works. (Reviewer L4) | Low | Weekly foods amendment Reviewer gate, 2026-11-03 | Verify on device in QA item 21; fix only if VoiceOver loses its place. |
 | Sign-out is not reachable from the schedule-parsing screen (and possibly other screens). | Medium | TestFlight demo-account setup, 2026-09-18 | Open — Dev fix, add sign-out access on the parsing screen (and audit other screens for the same gap). Should land before wider TestFlight/public use. |
 | Sign-in with an unverified email shows a generic "wrong credentials" error instead of indicating the email needs verification. | Medium — will generate false "can't log in" support reports once public sign-ups start | TestFlight demo-account setup, 2026-09-18 | Open — Dev fix, distinguish the unverified-email case in the sign-in error path and surface a specific message. Should land before public App Store launch. |
 | Login screen scrolls on load, showing blank space below the form. Should render static with no scroll. | Low — cosmetic | TestFlight dogfooding, 2026-09-19 | Open — quick Dev fix, no architecture question. Needs a repro (device/screen size, cold start vs. every load) before pickup. |

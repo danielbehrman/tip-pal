@@ -3,7 +3,7 @@
 // Task 7's checklist. Each case replays the exact data the Today tab and
 // DayEditor feed into getWeekWindow/getWeeklyFoodStatus.
 import { describe, it, expect } from "vitest"
-import { getWeekWindow, getWeeklyFoodStatus, formatGivenTag, classifyDoseLogDay } from "./schedule"
+import { getWeekWindow, getWeeklyFoodStatus, formatGivenTag, classifyDoseLogDay, weeklyFoodCheckAction, weeklyGroupCheckKeys, WeeklyFoodStatus } from "./schedule"
 import { buildWeeklyItems, buildMorningItems } from "./morningItems"
 import { DoseLogDay, FoodGroup, ParsedSchedule, WeeklyFood } from "./types"
 
@@ -199,5 +199,91 @@ describe("Reviewer L2: viewing an auto-filled day whose stored week is wrong", (
     const rows = [row("2026-09-01", 1, { [K("Sesame")]: true }), row("2026-09-02", 2, {}, true), row("2026-09-03", 1)]
     const s = getWeeklyFoodStatus(getWeekWindow(rows, "2026-09-02", 2, CYCLE), weeklyFoods)
     expect(s.givenCount).toBe(0) // the real week has Sesame given
+  })
+})
+
+// QA 17–20: the repeat-give prompt. Mirrors WeeklyFoodsSection: checkFood runs
+// weeklyFoodCheckAction; "confirm" holds the write until Record. Group taps run
+// weeklyGroupCheckKeys and write straight through.
+function tap(key: string, val: boolean, live: Record<string, boolean>, s: WeeklyFoodStatus | null, date: string, answer: "record" | "cancel") {
+  const action = weeklyFoodCheckAction(key.slice("morning-weekly-".length), val, s, date)
+  const prompted = action.kind === "confirm" ? action.message : null
+  const next = action.kind === "write" || answer === "record" ? { ...live, [key]: val } : live
+  return { prompted, next }
+}
+
+describe("QA 17: Today tab prompt, Cancel writes nothing", () => {
+  const past = [row("2026-09-06", 1, { [K("Sesame")]: true })] // Sun
+  it("prompts with the earlier weekday and leaves today unchanged on Cancel", () => {
+    const s = todayStatus(past, "2026-09-09", 1, {})
+    const { prompted, next } = tap(K("Sesame"), true, {}, s, "2026-09-09", "cancel")
+    expect(prompted).toBe("Already given Sun. Record another?")
+    expect(next).toEqual({})
+    expect(todayStatus(past, "2026-09-09", 1, next).givenDates.get("Sesame")).toEqual(["2026-09-06"])
+  })
+  it("the first give of the week never prompts", () => {
+    const s = todayStatus(past, "2026-09-09", 1, {})
+    expect(tap(K("Flax"), true, {}, s, "2026-09-09", "cancel")).toEqual({ prompted: null, next: { [K("Flax")]: true } })
+  })
+  it("unchecking a give never prompts", () => {
+    const live = { [K("Sesame")]: true }
+    const s = todayStatus(past, "2026-09-09", 1, live)
+    expect(tap(K("Sesame"), false, live, s, "2026-09-09", "cancel")).toEqual({ prompted: null, next: { [K("Sesame")]: false } })
+  })
+})
+
+describe("QA 18: Record adds the give and the tag lists both days", () => {
+  it("a later day's tag reads Given Sun, Wed", () => {
+    const past = [row("2026-09-06", 1, { [K("Sesame")]: true })]
+    const s = todayStatus(past, "2026-09-09", 1, {})
+    const { next } = tap(K("Sesame"), true, {}, s, "2026-09-09", "record")
+    expect(next).toEqual({ [K("Sesame")]: true })
+    const saved = [...past, row("2026-09-09", 1, next)]
+    const later = todayStatus(saved, "2026-09-10", 1, {})
+    expect(formatGivenTag(later.givenDates.get("Sesame")!, "2026-09-10")).toBe("Given Sun, Wed")
+    // And a third tap on the later day prompts with both days.
+    expect(tap(K("Sesame"), true, {}, later, "2026-09-10", "cancel").prompted).toBe("Already given Sun, Wed. Record another?")
+  })
+})
+
+describe("QA 19: DayEditor behaves the same", () => {
+  const fetched = [row("2026-09-06", 1, { [K("Sesame")]: true }), row("2026-09-08", 1)]
+  it("Cancel leaves the draft unchanged; Record adds the give", () => {
+    const entry = fetched[1]
+    const s = editorStatus(fetched, entry, entry.checkedFoods)
+    const cancelled = tap(K("Sesame"), true, entry.checkedFoods, s, entry.doseDate, "cancel")
+    expect(cancelled.prompted).toBe("Already given Sun. Record another?")
+    expect(cancelled.next).toEqual({})
+    const recorded = tap(K("Sesame"), true, entry.checkedFoods, s, entry.doseDate, "record")
+    expect(editorStatus(fetched, entry, recorded.next).givenDates.get("Sesame")).toEqual(["2026-09-06", "2026-09-08"])
+  })
+  it("editing an earlier day prompts with the later give too", () => {
+    const rows = [row("2026-09-06", 1), row("2026-09-08", 1, { [K("Sesame")]: true })]
+    const s = editorStatus(rows, rows[0], {})
+    expect(tap(K("Sesame"), true, {}, s, "2026-09-06", "cancel").prompted).toBe("Already given Tue. Record another?")
+  })
+})
+
+describe("QA 20: group check records only ungiven members, no prompt", () => {
+  const names = ["Sesame", "Flax", "Hemp"]
+  it("some given: only the others are written", () => {
+    const past = [row("2026-09-06", 1, { [K("Sesame")]: true })]
+    const s = todayStatus(past, "2026-09-09", 1, {})
+    expect(weeklyGroupCheckKeys(names, {}, s, "2026-09-09")).toEqual({ keys: [K("Flax"), K("Hemp")], value: true })
+  })
+  it("none given: every member is written", () => {
+    const s = todayStatus([], "2026-09-09", 1, {})
+    expect(weeklyGroupCheckKeys(names, {}, s, "2026-09-09")).toEqual({ keys: names.map(K), value: true })
+  })
+  it("a second group tap removes only today's gives", () => {
+    const past = [row("2026-09-06", 1, { [K("Sesame")]: true })]
+    const live = { [K("Flax")]: true, [K("Hemp")]: true }
+    const s = todayStatus(past, "2026-09-09", 1, live)
+    expect(weeklyGroupCheckKeys(names, live, s, "2026-09-09")).toEqual({ keys: [K("Flax"), K("Hemp")], value: false })
+  })
+  it("a member given earlier still prompts when tapped inside the group", () => {
+    const past = [row("2026-09-06", 1, { [K("Sesame")]: true })]
+    const s = todayStatus(past, "2026-09-09", 1, {})
+    expect(tap(K("Sesame"), true, {}, s, "2026-09-09", "cancel").prompted).toBe("Already given Sun. Record another?")
   })
 })
