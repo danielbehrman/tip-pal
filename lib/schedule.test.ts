@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { applyCrossCategoryCredit, treatmentRampDone, treatmentRampActive, advanceRampStepState, getRampOverrides, advanceProgressForDay, resolveRampAfterAdvance, finalizeDayRamp, calculateBufferFromProgress, todayDateString, addDays, advanceFoodProgress, classifyDoseLogDay, recomputeFoodProgressFromHistory, formatDateOnly, isSyntheticGapTimestamp, resolveDayView, dayNavBounds, getWeekWindow, getWeeklyFoodStatus, formatGivenTag, weeklyFoodCheckAction, weeklyGroupCheckKeys } from "./schedule"
+import { applyCrossCategoryCredit, treatmentRampDone, treatmentRampActive, advanceRampStepState, getRampOverrides, advanceProgressForDay, resolveRampAfterAdvance, finalizeDayRamp, calculateBufferFromProgress, todayDateString, addDays, advanceFoodProgress, classifyDoseLogDay, recomputeFoodProgressFromHistory, formatDateOnly, isSyntheticGapTimestamp, resolveDayView, dayNavBounds, getWeekWindow, getWeeklyFoodStatus, formatGivenTag, weeklyFoodCheckAction, weeklyGroupCheckKeys, getGlobalPosition } from "./schedule"
 import { RecommendedFood, ReactionRamp, RampTreatmentFood, RampMaintenanceFood, ParsedSchedule, FoodProgress, DoseLogDay, WeeklyFood } from "./types"
 
 const recommendedFoods: RecommendedFood[] = [
@@ -1326,5 +1326,70 @@ describe("repeat-give prompt", () => {
   it("group records every unchecked member when the week failed to load", () => {
     expect(weeklyGroupCheckKeys(["Sesame", "Flax"], { "morning-weekly-Sesame": true }, null, "2026-09-09"))
       .toEqual({ keys: ["morning-weekly-Flax"], value: true })
+  })
+})
+
+// Project Owner hard requirements (2026-11-03): only treatment-food keys
+// (evening-<food>) advance position or change buffer. Daily maintenance
+// (morning-<food>), weekly (morning-weekly-<food>) and med keys never do.
+describe("advancement and buffer key only on treatment foods", () => {
+  const sched: ParsedSchedule = {
+    ...replaySchedule,
+    maintenanceFoods: [{ name: "Milk", dose: 1, unit: "ml", capped: false, prepNote: null }],
+    weeklyFoods: [{ name: "Sesame", dose: 1, unit: "tsp", prepNote: null }],
+    medications: [{ name: "Cetirizine", dose: "5 mg", frequency: "1x daily" }] as ParsedSchedule["medications"],
+  }
+  const start = () => new Map([
+    ["Walnut", makeFoodProgress({ foodName: "Walnut", week: 1, day: 1, completedDays: 0, anchorWeek: 1, anchorDay: 1, anchorAt: "2026-09-01T00:00:00.000Z" })],
+    ["Peanut", makeFoodProgress({ foodName: "Peanut", week: 1, day: 1, completedDays: 0, anchorWeek: 1, anchorDay: 1, anchorAt: "2026-09-01T00:00:00.000Z" })],
+  ])
+  const day = (checkedFoods: Record<string, boolean>) =>
+    makeDoseLogDay({ id: "d1", completedAt: "2026-09-01T19:00:00.000Z", checkedFoods })
+  const nonTreatment = { "morning-weekly-Sesame": true, "morning-Milk": true, "morning-med-Cetirizine": true }
+  // Mirrors DailyView: slowest week from the global (minimum) position,
+  // completed days from the food at that minimum.
+  const buffer = (progress: Map<string, FoodProgress>) => {
+    const slowest = [...progress.values()].reduce((a, b) =>
+      (b.week - 1) * 7 + (b.day - 1) < (a.week - 1) * 7 + (a.day - 1) ? b : a)
+    return calculateBufferFromProgress(addDays(todayDateString(), 60), 2, getGlobalPosition(progress).week, slowest.completedDays, false)
+  }
+
+  it("a weekly-key-only day advances no food and leaves position and buffer unchanged", () => {
+    const before = recomputeFoodProgressFromHistory(sched, [], start(), new Set())
+    const after = recomputeFoodProgressFromHistory(sched, [day({ "morning-weekly-Sesame": true })], start(), new Set())
+    expect(after.get("Walnut")?.completedDays).toBe(0)
+    expect(after.get("Peanut")?.completedDays).toBe(0)
+    expect(getGlobalPosition(after)).toEqual({ week: 1, day: 1 })
+    expect(buffer(after)).toEqual(buffer(before))
+  })
+
+  it("a day with weekly, daily maintenance and med keys but no treatment food does not advance", () => {
+    const after = recomputeFoodProgressFromHistory(sched, [day(nonTreatment)], start(), new Set())
+    expect(getGlobalPosition(after)).toEqual({ week: 1, day: 1 })
+    expect([...after.values()].every(fp => fp.completedDays === 0)).toBe(true)
+  })
+
+  it("a partial-treatment day with a weekly key does not advance position; buffer follows the most-behind food", () => {
+    const partial = recomputeFoodProgressFromHistory(sched, [day({ ...nonTreatment, "evening-Walnut": true })], start(), new Set())
+    expect(partial.get("Walnut")?.day).toBe(2) // the given food moves on its own
+    expect(partial.get("Peanut")?.day).toBe(1) // the missed food does not
+    expect(getGlobalPosition(partial)).toEqual({ week: 1, day: 1 })
+    // Same buffer as a day with nothing given at all: the weekly, maintenance
+    // and med keys add nothing and the given food does not count.
+    const nothing = recomputeFoodProgressFromHistory(sched, [day({})], start(), new Set())
+    expect(buffer(partial)).toEqual(buffer(nothing))
+    // A day with every treatment food given moves the buffer by one.
+    const full = recomputeFoodProgressFromHistory(sched, [day({ "evening-Walnut": true, "evening-Peanut": true })], start(), new Set())
+    expect(getGlobalPosition(full)).toEqual({ week: 1, day: 2 })
+    const b = (r: ReturnType<typeof buffer>) => (r.kind === "days" ? r.count : r.kind === "behind" ? -r.count : NaN)
+    expect(b(buffer(full))).toBe(b(buffer(partial)) + 1)
+  })
+
+  it("the reaction-ramp step logic ignores weekly, maintenance-food and med keys for treatment foods (Reviewer L3)", () => {
+    const ramp = makeRamp({ rampDay: 4, treatmentFoods: [makeTreatmentFood({ name: "Walnut", daysInStep: 1 })] })
+    const result = finalizeDayRamp(sched, nonTreatment, ramp, "2026-09-01T00:00:00.000Z")
+    expect(result.updatedRamp?.treatmentFoods[0]).toEqual(expect.objectContaining({ currentStep: 0, daysInStep: 1 }))
+    // The ramp's day counter still increments once the caller lets the day through.
+    expect(result.updatedRamp?.rampDay).toBe(5)
   })
 })
