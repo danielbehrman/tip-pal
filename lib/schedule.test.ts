@@ -1393,28 +1393,65 @@ describe("repeat-give prompt", () => {
 
   it("group with none given records every member", () => {
     expect(weeklyGroupCheckKeys(["Sesame", "Flax"], {}, status({}), "2026-09-09"))
-      .toEqual({ keys: ["morning-weekly-Sesame", "morning-weekly-Flax"], value: true })
+      .toEqual({ kind: "write", keys: ["morning-weekly-Sesame", "morning-weekly-Flax"], value: true })
   })
 
   it("group with some members given records only the others", () => {
     expect(weeklyGroupCheckKeys(["Sesame", "Flax"], {}, status({ Sesame: ["2026-09-06"] }), "2026-09-09"))
-      .toEqual({ keys: ["morning-weekly-Flax"], value: true })
+      .toEqual({ kind: "write", keys: ["morning-weekly-Flax"], value: true })
   })
 
   it("group with nothing left to record and a member checked today removes today's gives", () => {
     const today = { "morning-weekly-Flax": true }
     expect(weeklyGroupCheckKeys(["Sesame", "Flax"], today, status({ Sesame: ["2026-09-06"], Flax: ["2026-09-09"] }), "2026-09-09"))
-      .toEqual({ keys: ["morning-weekly-Flax"], value: false })
+      .toEqual({ kind: "write", keys: ["morning-weekly-Flax"], value: false })
   })
 
-  it("group with every member given elsewhere and none today does nothing", () => {
-    expect(weeklyGroupCheckKeys(["Sesame", "Flax"], {}, status({ Sesame: ["2026-09-06"], Flax: ["2026-09-08"] }), "2026-09-09"))
-      .toEqual({ keys: [], value: true })
+  it("group with every member at target elsewhere and none today confirms with the weekday union", () => {
+    expect(weeklyGroupCheckKeys(["Sesame", "Flax"], {}, status({ Sesame: ["2026-09-08", "2026-09-06"], Flax: ["2026-09-08"] }), "2026-09-09"))
+      .toEqual({ kind: "confirm", keys: ["morning-weekly-Sesame", "morning-weekly-Flax"], message: "Already given Sun, Tue. Record another?" })
+  })
+
+  describe("with targets", () => {
+    const foods: WeeklyFood[] = [
+      { name: "Chia", dose: 1, unit: "tsp", prepNote: null, cadence: { kind: "minPerWeek", count: 3 } },
+      { name: "Pine Nut", dose: 20, unit: "nuts", prepNote: null },
+      { name: "Odd", dose: 1, unit: "tsp", prepNote: null, cadence: { kind: "adHoc" } },
+    ]
+    const st = (given: Record<string, string[]>) =>
+      getWeeklyFoodStatus(
+        Object.entries(given).flatMap(([name, ds]) => ds.map(d => wkRow(d, 1, { [`morning-weekly-${name}`]: true }))),
+        foods
+      )
+    it("target 3: second and third gives write silently", () => {
+      expect(weeklyFoodCheckAction("Chia", true, st({ Chia: ["2026-09-06"] }), "2026-09-09")).toEqual({ kind: "write" })
+      expect(weeklyFoodCheckAction("Chia", true, st({ Chia: ["2026-09-06", "2026-09-07"] }), "2026-09-09")).toEqual({ kind: "write" })
+    })
+    it("target 3: the fourth give confirms", () => {
+      expect(weeklyFoodCheckAction("Chia", true, st({ Chia: ["2026-09-06", "2026-09-07", "2026-09-08"] }), "2026-09-09"))
+        .toEqual({ kind: "confirm", message: "Already given Sun, Mon, Tue. Record another?" })
+    })
+    it("ad hoc never confirms", () => {
+      expect(weeklyFoodCheckAction("Odd", true, st({ Odd: ["2026-09-06", "2026-09-07"] }), "2026-09-09")).toEqual({ kind: "write" })
+    })
+    it("group: a member below target is recorded silently", () => {
+      expect(weeklyGroupCheckKeys(["Chia", "Pine Nut"], {}, st({ Chia: ["2026-09-06"], "Pine Nut": ["2026-09-06"] }), "2026-09-09"))
+        .toEqual({ kind: "write", keys: ["morning-weekly-Chia"], value: true })
+    })
+    it("group: an ad hoc member counts as below target (decision 10)", () => {
+      expect(weeklyGroupCheckKeys(["Odd", "Pine Nut"], {}, st({ Odd: ["2026-09-06"], "Pine Nut": ["2026-09-06"] }), "2026-09-09"))
+        .toEqual({ kind: "write", keys: ["morning-weekly-Odd"], value: true })
+    })
+    it("group: every member at target confirms", () => {
+      const s = st({ Chia: ["2026-09-06", "2026-09-07", "2026-09-08"], "Pine Nut": ["2026-09-06"] })
+      expect(weeklyGroupCheckKeys(["Chia", "Pine Nut"], {}, s, "2026-09-09"))
+        .toEqual({ kind: "confirm", keys: ["morning-weekly-Chia", "morning-weekly-Pine Nut"], message: "Already given Sun, Mon, Tue. Record another?" })
+    })
   })
 
   it("group records every unchecked member when the week failed to load", () => {
     expect(weeklyGroupCheckKeys(["Sesame", "Flax"], { "morning-weekly-Sesame": true }, null, "2026-09-09"))
-      .toEqual({ keys: ["morning-weekly-Flax"], value: true })
+      .toEqual({ kind: "write", keys: ["morning-weekly-Flax"], value: true })
   })
 })
 

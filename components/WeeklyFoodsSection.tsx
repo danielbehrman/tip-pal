@@ -35,7 +35,7 @@ export default function WeeklyFoodsSection({
   onCheck,
 }: WeeklyFoodsSectionProps) {
   const [expanded, setExpanded] = useState(false)
-  const [pending, setPending] = useState<{ key: string; message: string } | null>(null)
+  const [pending, setPending] = useState<{ keys: string[]; message: string } | null>(null)
   if (weeklyFoods.length === 0) return null
 
   const items = buildWeeklyItems(weeklyFoods, foodGroups)
@@ -46,11 +46,11 @@ export default function WeeklyFoodsSection({
     return (s?.givenDates.get(name) ?? []).filter(d => d !== targetDate)
   }
 
-  // Spec rule 5: a repeat give this week asks first. Cancel writes nothing.
+  // Spec rule 7: a give past the food's target asks first. Cancel writes nothing.
   function checkFood(key: string, val: boolean) {
     const name = key.slice("morning-weekly-".length)
     const action = weeklyFoodCheckAction(name, val, s, targetDate)
-    if (action.kind === "confirm") setPending({ key, message: action.message })
+    if (action.kind === "confirm") setPending({ keys: [key], message: action.message })
     else onCheck(key, val)
   }
 
@@ -115,8 +115,9 @@ export default function WeeklyFoodsSection({
                   disabled={disabled}
                   onCheck={checkFood}
                   onGroupToggle={() => {
-                    const { keys, value } = weeklyGroupCheckKeys(names, checkedFoods, s, targetDate)
-                    keys.forEach(k => onCheck(k, value))
+                    const action = weeklyGroupCheckKeys(names, checkedFoods, s, targetDate)
+                    if (action.kind === "confirm") setPending({ keys: action.keys, message: action.message })
+                    else action.keys.forEach(k => onCheck(k, action.value))
                   }}
                   givenTag={formatGivenTag(dates, targetDate) ?? undefined}
                   given={names.every(n => givenElsewhere(n).length > 0)}
@@ -147,7 +148,7 @@ export default function WeeklyFoodsSection({
         <ConfirmSheet
           message={pending.message}
           confirmLabel="Record"
-          onConfirm={() => { onCheck(pending.key, true); setPending(null) }}
+          onConfirm={() => { pending.keys.forEach(k => onCheck(k, true)); setPending(null) }}
           onCancel={() => setPending(null)}
         />
       )}

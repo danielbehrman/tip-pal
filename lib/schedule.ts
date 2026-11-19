@@ -678,9 +678,9 @@ export function formatGivenTag(dates: string[], targetDate: string | null): stri
 export type WeeklyCheckAction = { kind: "write" } | { kind: "confirm"; message: string }
 
 /**
- * Spec rule 5: adding a give to a weekly food that already has a give on
- * another day of the week asks first. The first give, any uncheck, and a
- * week that failed to load (status null) write straight through.
+ * Spec rule 7: adding a give asks first only when the food's gives on other
+ * days already reach its target. Below target, any uncheck, a food with no
+ * target, and a week that failed to load (status null) write straight through.
  */
 export function weeklyFoodCheckAction(
   foodName: string,
@@ -689,30 +689,42 @@ export function weeklyFoodCheckAction(
   targetDate: string | null
 ): WeeklyCheckAction {
   if (!value || !status) return { kind: "write" }
-  const days = formatWeekdays((status.givenDates.get(foodName) ?? []).filter(d => d !== targetDate))
-  return days ? { kind: "confirm", message: `Already given ${days}. Record another?` } : { kind: "write" }
+  const target = status.perFood.get(foodName)?.target ?? null
+  if (target === null) return { kind: "write" }
+  const others = (status.givenDates.get(foodName) ?? []).filter(d => d !== targetDate)
+  if (others.length < target) return { kind: "write" }
+  return { kind: "confirm", message: `Already given ${formatWeekdays(others)}. Record another?` }
 }
 
+export type WeeklyGroupAction =
+  | { kind: "write"; keys: string[]; value: boolean }
+  | { kind: "confirm"; keys: string[]; message: string }
+
 /**
- * Spec rule 10: a weekly group tap never prompts. It records today's give
- * for members with no give this week; with nothing left to record it
- * removes today's gives; if every member was given on another day and none
- * today it does nothing (rule 10.3, pending Project Owner confirmation).
+ * Spec rule 12: a weekly group tap records today's give for members below
+ * target (no target counts as below); with none, removes today's gives;
+ * otherwise every member is at target elsewhere and none is checked today,
+ * so it confirms with the union of their weekdays.
  */
 export function weeklyGroupCheckKeys(
   foodNames: string[],
   checkedFoods: Record<string, boolean>,
   status: WeeklyFoodStatus | null,
   targetDate: string | null
-): { keys: string[]; value: boolean } {
+): WeeklyGroupAction {
   const key = (name: string) => `morning-weekly-${name}`
-  const givenElsewhere = (name: string) =>
-    (status?.givenDates.get(name) ?? []).some(d => d !== targetDate)
-  const toRecord = foodNames.filter(n => !checkedFoods[key(n)] && !givenElsewhere(n))
-  if (toRecord.length > 0) return { keys: toRecord.map(key), value: true }
+  const others = (name: string) => (status?.givenDates.get(name) ?? []).filter(d => d !== targetDate)
+  const belowTarget = (name: string) => {
+    const target = status?.perFood.get(name)?.target ?? null
+    return !status || target === null || others(name).length < target
+  }
+  const toRecord = foodNames.filter(n => !checkedFoods[key(n)] && belowTarget(n))
+  if (toRecord.length > 0) return { kind: "write", keys: toRecord.map(key), value: true }
   const checkedToday = foodNames.filter(n => checkedFoods[key(n)])
-  if (checkedToday.length > 0) return { keys: checkedToday.map(key), value: false }
-  return { keys: [], value: true }
+  if (checkedToday.length > 0) return { kind: "write", keys: checkedToday.map(key), value: false }
+  if (foodNames.length === 0) return { kind: "write", keys: [], value: true }
+  const days = formatWeekdays([...new Set(foodNames.flatMap(others))].sort())
+  return { kind: "confirm", keys: foodNames.map(key), message: `Already given ${days}. Record another?` }
 }
 
 /** How far back the Today tab can step, in calendar days. */

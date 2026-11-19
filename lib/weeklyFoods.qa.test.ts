@@ -204,7 +204,7 @@ describe("Reviewer L2: viewing an auto-filled day whose stored week is wrong", (
 
 // QA 17–20: the repeat-give prompt. Mirrors WeeklyFoodsSection: checkFood runs
 // weeklyFoodCheckAction; "confirm" holds the write until Record. Group taps run
-// weeklyGroupCheckKeys and write straight through.
+// weeklyGroupCheckKeys, which writes or (all at target) confirms.
 function tap(key: string, val: boolean, live: Record<string, boolean>, s: WeeklyFoodStatus | null, date: string, answer: "record" | "cancel") {
   const action = weeklyFoodCheckAction(key.slice("morning-weekly-".length), val, s, date)
   const prompted = action.kind === "confirm" ? action.message : null
@@ -269,17 +269,17 @@ describe("QA 20: group check records only ungiven members, no prompt", () => {
   it("some given: only the others are written", () => {
     const past = [row("2026-09-06", 1, { [K("Sesame")]: true })]
     const s = todayStatus(past, "2026-09-09", 1, {})
-    expect(weeklyGroupCheckKeys(names, {}, s, "2026-09-09")).toEqual({ keys: [K("Flax"), K("Hemp")], value: true })
+    expect(weeklyGroupCheckKeys(names, {}, s, "2026-09-09")).toEqual({ kind: "write", keys: [K("Flax"), K("Hemp")], value: true })
   })
   it("none given: every member is written", () => {
     const s = todayStatus([], "2026-09-09", 1, {})
-    expect(weeklyGroupCheckKeys(names, {}, s, "2026-09-09")).toEqual({ keys: names.map(K), value: true })
+    expect(weeklyGroupCheckKeys(names, {}, s, "2026-09-09")).toEqual({ kind: "write", keys: names.map(K), value: true })
   })
   it("a second group tap removes only today's gives", () => {
     const past = [row("2026-09-06", 1, { [K("Sesame")]: true })]
     const live = { [K("Flax")]: true, [K("Hemp")]: true }
     const s = todayStatus(past, "2026-09-09", 1, live)
-    expect(weeklyGroupCheckKeys(names, live, s, "2026-09-09")).toEqual({ keys: [K("Flax"), K("Hemp")], value: false })
+    expect(weeklyGroupCheckKeys(names, live, s, "2026-09-09")).toEqual({ kind: "write", keys: [K("Flax"), K("Hemp")], value: false })
   })
   it("a member given earlier still prompts when tapped inside the group", () => {
     const past = [row("2026-09-06", 1, { [K("Sesame")]: true })]
