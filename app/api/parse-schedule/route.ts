@@ -104,6 +104,7 @@ function isValidSchedule(obj: unknown): obj is ParsedSchedule {
   return (
     Array.isArray(s.maintenanceFoods) &&
     Array.isArray(s.weeklyFoods) &&
+    s.weeklyFoods.every(f => !!f && typeof f === "object") &&
     Array.isArray(s.treatmentFoods) &&
     Array.isArray(s.recommendedFoods) &&
     Array.isArray(s.medications)
