@@ -2,6 +2,7 @@
 
 import { ParsedSchedule, MaintenanceFood, WeeklyFood, TreatmentFood, TreatmentWeek, RecommendedFood, Medication } from "@/lib/types"
 import FoodReviewRow from "./FoodReviewRow"
+import { cadenceLabel, cadenceReviewText } from "@/lib/cadence"
 
 interface ScheduleReviewProps {
   schedule: ParsedSchedule
@@ -83,12 +84,17 @@ export default function ScheduleReview({
         <section>
           <h2 className="text-lg font-bold mb-2">Morning (weekly)</h2>
           {schedule.weeklyFoods.map((food, i) => (
-            <FoodReviewRow
-              key={i}
-              food={food}
-              showCapped={false}
-              onChange={(updated) => updateWeekly(i, updated as WeeklyFood)}
-            />
+            <div key={i}>
+              <FoodReviewRow
+                food={food}
+                showCapped={false}
+                onChange={(updated) => updateWeekly(i, updated as WeeklyFood)}
+              />
+              <p className="text-xs text-gray-600 -mt-1 mb-2">Times per week: {cadenceLabel(food)}</p>
+              {cadenceReviewText(food) && (
+                <p className="text-xs font-semibold mb-2" style={{ color: "var(--color-text-primary)" }}>⚠ {cadenceReviewText(food)}. You can fix it in Edit foods after saving.</p>
+              )}
+            </div>
           ))}
         </section>
       )}

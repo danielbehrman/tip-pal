@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import Anthropic from "@anthropic-ai/sdk"
 import { ParsedSchedule } from "@/lib/types"
+import { applyCadence } from "@/lib/cadence"
 
 const CAPACITOR_ORIGINS = new Set(["capacitor://localhost", "https://localhost"])
 
@@ -63,7 +64,7 @@ Return an object matching this exact schema:
     { "name": "string", "dose": number, "unit": "string", "capped": boolean, "prepNote": "string or null" }
   ],
   "weeklyFoods": [
-    { "name": "string", "dose": number, "unit": "string", "prepNote": "string or null" }
+    { "name": "string", "dose": number, "unit": "string", "prepNote": "string or null", "cadenceText": "string" }
   ],
   "treatmentFoods": [
     {
@@ -83,11 +84,11 @@ Return an object matching this exact schema:
 
 Parsing rules:
 - maintenanceFoods: foods given every morning. Set capped=true if the notes indicate a maximum or capped dose.
-- weeklyFoods: foods given once per week (Sunday or Day 7 only). These appear in the morning section once a week.
+- weeklyFoods: maintenance foods that are NOT given every day and whose section gives a single number of times per week or specific days, for example sections headed "Weekly", "3 / Week", "2x per week", "Up to 2 / week" or "Days 1, 4". Set cadenceText to that section's header exactly as written (e.g. "Weekly", "3 / Week"). Any food from a section that is not daily, not a treatment escalation, not a frequency range and not a medication also goes here, with cadenceText set to its section header as written, or "" if there is none. Never drop such a food and never put it in maintenanceFoods.
 - treatmentFoods: foods with a weekly dose escalation schedule. Each entry has a weeks array covering each week's dose.
 - Set isFinal=true on a TreatmentWeek if the notes say "continue at final dose", "maintain at", "continue", or similar terminal language for that dose level. Only the last week entry should have isFinal=true.
-- recommendedFoods: foods recommended at a target frequency that is NOT daily (e.g. "3-5x/week", "2-3 times weekly"). Set frequencyPerWeek to that range exactly as stated (e.g. "3-5"). These are distinct from maintenanceFoods (daily) and weeklyFoods (once per week, Day 7 only).
-- medications: daily medications (e.g. Zyrtec, Flovent, antihistamines) — not food, not scenario kit / emergency medications. Set frequency to how often it's given (e.g. "once daily", "twice daily").
+- recommendedFoods: foods recommended at a frequency RANGE per week (e.g. "3-5x/week", "2-3 times weekly"). Set frequencyPerWeek to that range exactly as stated (e.g. "3-5"). A single number per week (e.g. "3 / Week") is a weeklyFoods section, not a recommendedFoods range.
+- medications: daily medications (for example an antihistamine or an inhaled steroid), not food, not scenario kit / emergency medications. Use each medication's name exactly as written in the notes. Set frequency to how often it's given (e.g. "once daily", "twice daily").
 - If the text has no recommended foods or no medications, return an empty array for that field — never omit the field.
 - Seeds (sesame seed, flax seed, etc.) must have prepNote set to "Crush before serving". This is a medical requirement.
 - Any food with a specific preparation instruction must have that instruction in prepNote.
@@ -182,5 +183,5 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  return NextResponse.json({ schedule: parsed }, { headers: cors })
+  return NextResponse.json({ schedule: applyCadence(parsed) }, { headers: cors })
 }

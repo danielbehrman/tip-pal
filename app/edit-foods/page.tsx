@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { ParsedSchedule, MaintenanceFood, WeeklyFood, TreatmentFood, TreatmentWeek, RecommendedFood, Medication } from "@/lib/types"
 import { getSession, fetchSchedule, saveSchedule } from "@/lib/supabase"
+import { weeklyTarget, setWeeklyTarget, confirmCadence, cadenceReviewText } from "@/lib/cadence"
 
 function RowDivider() {
   return <div style={{ height: "0.5px", background: "var(--color-primary-border)", marginLeft: 16 }} />
@@ -29,6 +30,28 @@ function TextField({ value, onChange, width = 60 }: { value: string; onChange: (
       onChange={e => onChange(e.target.value)}
       className="text-sm bg-transparent outline-none border-none text-right"
       style={{ color: "var(--color-text-secondary)", width }}
+    />
+  )
+}
+
+function TimesPerWeekField({ name, value, onChange }: { name: string; value: number | null; onChange: (v: number | null) => void }) {
+  return (
+    <input
+      type="number"
+      inputMode="numeric"
+      min={1}
+      max={7}
+      aria-label={`Times per week for ${name}`}
+      placeholder="Any"
+      value={value ?? ""}
+      onChange={e => {
+        const raw = e.target.value.trim()
+        if (raw === "") return onChange(null)
+        const n = Number(raw)
+        if (Number.isInteger(n) && n >= 1 && n <= 7) onChange(n)
+      }}
+      className="text-sm bg-transparent outline-none border-none text-right w-16"
+      style={{ color: "var(--color-text-secondary)" }}
     />
   )
 }
@@ -66,6 +89,15 @@ export default function EditFoodsPage() {
       if (!prev) return prev
       const next = [...prev.weeklyFoods]
       next[index] = { ...next[index], ...patch }
+      return { ...prev, weeklyFoods: next }
+    })
+  }
+
+  function replaceWeekly(index: number, food: WeeklyFood) {
+    setSchedule(prev => {
+      if (!prev) return prev
+      const next = [...prev.weeklyFoods]
+      next[index] = food
       return { ...prev, weeklyFoods: next }
     })
   }
@@ -182,6 +214,23 @@ export default function EditFoodsPage() {
                     <TextField value={food.unit} onChange={v => updateWeekly(i, { unit: v })} width={44} />
                   </div>
                 </div>
+                <div className="flex items-center justify-between px-4 pb-3">
+                  <span className="text-xs" style={{ color: "var(--color-text-secondary)" }}>Times per week</span>
+                  <TimesPerWeekField name={food.name} value={weeklyTarget(food)} onChange={v => replaceWeekly(i, setWeeklyTarget(food, v))} />
+                </div>
+                {cadenceReviewText(food) && (
+                  <div className="flex items-center justify-between gap-2 px-4 pb-3">
+                    <span className="text-xs font-semibold" style={{ color: "var(--color-text-primary)" }}>⚠ {cadenceReviewText(food)}</span>
+                    <button
+                      type="button"
+                      onClick={() => replaceWeekly(i, confirmCadence(food))}
+                      className="text-xs font-semibold min-h-[44px] px-2 flex-shrink-0"
+                      style={{ color: "var(--color-primary-mid)" }}
+                    >
+                      Looks right
+                    </button>
+                  </div>
+                )}
                 {i < schedule.weeklyFoods.length - 1 && <RowDivider />}
               </div>
             ))}

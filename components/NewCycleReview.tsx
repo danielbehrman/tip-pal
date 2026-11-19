@@ -1,6 +1,7 @@
 "use client"
 
 import { ParsedSchedule, MaintenanceFood, WeeklyFood } from "@/lib/types"
+import { cadenceLabel, cadenceReviewText } from "@/lib/cadence"
 
 interface NewCycleReviewProps {
   currentSchedule: ParsedSchedule | null
@@ -99,8 +100,11 @@ export default function NewCycleReview({
                 <div className="flex flex-col gap-0.5">
                   <span className="text-sm font-medium">{food.name}</span>
                   <span className="text-xs text-gray-500">
-                    {food.dose} {food.unit}{food.prepNote ? ` · ${food.prepNote}` : ""}
+                    {food.dose} {food.unit}{food.prepNote ? ` · ${food.prepNote}` : ""} · {cadenceLabel(food)}
                   </span>
+                  {cadenceReviewText(food) && (
+                    <span className="text-xs font-semibold" style={{ color: "var(--color-text-primary)" }}>⚠ {cadenceReviewText(food)}. You can fix it in Edit foods after saving.</span>
+                  )}
                 </div>
                 <Badge tag={tag} meta={meta} />
               </div>
