@@ -3,7 +3,7 @@
 // Task 7's checklist. Each case replays the exact data the Today tab and
 // DayEditor feed into getWeekWindow/getWeeklyFoodStatus.
 import { describe, it, expect } from "vitest"
-import { getWeekWindow, getWeeklyFoodStatus, formatGivenTag, classifyDoseLogDay, weeklyFoodCheckAction, weeklyGroupCheckKeys, weeklyBehindLabel, WeeklyFoodStatus } from "./schedule"
+import { getWeekWindow, getWeeklyFoodStatus, formatGivenTag, classifyDoseLogDay, weeklyFoodCheckAction, weeklyGroupCheckKeys, weeklyBehindLabel, countsTowardRampDay, WeeklyFoodStatus } from "./schedule"
 import { buildWeeklyItems, buildMorningItems } from "./morningItems"
 import { DoseLogDay, FoodGroup, ParsedSchedule, WeeklyFood } from "./types"
 
@@ -339,5 +339,179 @@ describe("Slice 1 QA", () => {
     const record = Object.fromEntries(action.keys.map(k => [k, true]))
     expect(st(saved, "2026-09-09", 4, record).perFood.get("Pine Nut")?.count).toBe(2)
     expect(st(saved, "2026-09-09", 4, {}).perFood.get("Pine Nut")?.count).toBe(1)
+  })
+})
+
+// Slice 1 QA gaps: permutations from the spec's Testing section not covered above.
+describe("Slice 1 QA gaps", () => {
+  const C = (name: string, cadence: WeeklyFood["cadence"]): WeeklyFood => ({ name, dose: 1, unit: "tsp", prepNote: null, cadence })
+  const three = C("Chia", { kind: "minPerWeek", count: 3 })
+  const one = C("Pine Nut", undefined)
+  const max = C("Walnut Butter", { kind: "maxPerWeek", count: 2 })
+  const cyc = C("Oat", { kind: "cycleDays", days: [1, 4] })
+  const adHoc = C("Odd", { kind: "adHoc" })
+  const foods = [three, one, max, cyc, adHoc]
+  // 2026-09-06 Sun is treatment day 1 of week 1.
+  const date = (day: number) => `2026-09-${String(5 + day).padStart(2, "0")}`
+  const statusOn = (rows: DoseLogDay[], target: string, day: number, live: Record<string, boolean> = {}) => {
+    const all = [...rows.filter(r => r.doseDate !== target), row(target, 1, live, false, day)]
+    return getWeeklyFoodStatus(getWeekWindow(all, target, 1, CYCLE), foods, target, day)
+  }
+  const gave = (day: number, names: string[], prefix = "morning-weekly-") =>
+    row(date(day), 1, Object.fromEntries(names.map(n => [`${prefix}${n}`, true])), false, day)
+
+  describe("slack on days 1, 5, 6, 7 with and without a give today", () => {
+    it.each([
+      // [day, earlier give days, given today, expected slack]
+      [1, [], false, 4],
+      [1, [], true, 4],
+      [5, [], false, 0],
+      [5, [], true, 0],
+      [5, [1], false, 1],
+      [6, [1], false, 0],
+      [6, [1], true, 0],
+      [6, [], true, -1],
+      [7, [1, 2], false, 0],
+      [7, [1, 2], true, 0],
+      [7, [1], false, -1],
+      [7, [1], true, -1],
+    ] as [number, number[], boolean, number][])("day %i, earlier %j, today %s -> slack %i", (day, earlier, today, slack) => {
+      const s = statusOn(earlier.map(d => gave(d, ["Chia"])), date(day), day, today ? { [K("Chia")]: true } : {})
+      expect(s.perFood.get("Chia")?.slack).toBe(slack)
+      expect(weeklyBehindLabel(s.perFood.get("Chia")!) !== null).toBe(slack < 0)
+    })
+    it("day 6 with today's give but no earlier give reads 2 more needed, 1 day left", () => {
+      const s = statusOn([], date(6), 6, { [K("Chia")]: true })
+      expect(weeklyBehindLabel(s.perFood.get("Chia")!)).toBe("Behind: 2 more needed, 1 day left")
+    })
+    it("target 1 on day 7 with no give is not behind (one give still fits today)", () => {
+      const c = statusOn([], date(7), 7).perFood.get("Pine Nut")!
+      expect([c.slack, weeklyBehindLabel(c)]).toEqual([0, null])
+    })
+    it("a count above target is still met with no gives needed", () => {
+      const s = statusOn([1, 2, 3, 4].map(d => gave(d, ["Chia"])), date(5), 5)
+      expect(s.perFood.get("Chia")).toEqual({ count: 4, target: 3, met: true, slack: 3 })
+    })
+  })
+
+  describe("frozen position: the same day number repeated", () => {
+    // Position frozen on day 3 for 09-08, 09-09, 09-10.
+    const rows = [gave(1, []), gave(2, []), row("2026-09-08", 1, { [K("Chia")]: true }, false, 3), row("2026-09-09", 1, {}, false, 3)]
+    it("does not use up slack: still day 3, so 5 days available", () => {
+      const s = statusOn(rows, "2026-09-10", 3)
+      expect(s.perFood.get("Chia")).toEqual({ count: 1, target: 3, met: false, slack: 3 })
+      expect(weeklyBehindLabel(s.perFood.get("Chia")!)).toBeNull()
+    })
+    it("the week stretches: gives on every frozen day count", () => {
+      const r = rows.map(x => (x.doseDate === "2026-09-09" ? { ...x, checkedFoods: { [K("Chia")]: true } } : x))
+      const s = statusOn(r, "2026-09-10", 3, { [K("Chia")]: true })
+      expect(s.perFood.get("Chia")?.met).toBe(true)
+    })
+  })
+
+  describe("max, cycle-day and ad hoc cadences behave as no target", () => {
+    const rows = [gave(1, ["Walnut Butter", "Oat", "Odd"]), gave(2, ["Walnut Butter", "Oat", "Odd"])]
+    it("are left out of M and never tinted or behind, even on day 7", () => {
+      const s = statusOn(rows, date(7), 7)
+      expect(s.total).toBe(2) // Chia and Pine Nut only
+      for (const n of ["Walnut Butter", "Oat", "Odd"]) {
+        expect(s.perFood.get(n)).toEqual({ count: 2, target: null, met: false, slack: null })
+      }
+    })
+    it("never prompt on a repeat give", () => {
+      const s = statusOn(rows, date(3), 3)
+      for (const n of ["Walnut Butter", "Oat", "Odd"]) expect(weeklyFoodCheckAction(n, true, s, date(3))).toEqual({ kind: "write" })
+    })
+    it("a group with any such member never confirms; the member is recorded", () => {
+      const s = statusOn([gave(1, ["Pine Nut", "Oat"])], date(3), 3)
+      expect(weeklyGroupCheckKeys(["Pine Nut", "Oat"], {}, s, date(3))).toEqual({ kind: "write", keys: [K("Oat")], value: true })
+    })
+  })
+
+  describe("target 1 vs 3 prompt thresholds", () => {
+    it("target 1: second give prompts; target 3: second give does not", () => {
+      const s = statusOn([gave(1, ["Chia", "Pine Nut"])], date(2), 2)
+      expect(weeklyFoodCheckAction("Pine Nut", true, s, date(2))).toEqual({ kind: "confirm", message: "Already given Sun. Record another?" })
+      expect(weeklyFoodCheckAction("Chia", true, s, date(2))).toEqual({ kind: "write" })
+    })
+    it("a give stored under a daily morning- or evening- key counts toward the prompt", () => {
+      const s = statusOn([gave(1, ["Pine Nut"], "morning-"), gave(2, ["Chia"], "evening-")], date(3), 3)
+      expect(weeklyFoodCheckAction("Pine Nut", true, s, date(3)).kind).toBe("confirm")
+      expect(s.perFood.get("Chia")?.count).toBe(1)
+    })
+    it("medication keys never count toward the prompt or the count", () => {
+      const s = statusOn([gave(1, ["Pine Nut"], "morning-med-"), gave(2, ["Pine Nut"], "evening-med-")], date(3), 3)
+      expect(weeklyFoodCheckAction("Pine Nut", true, s, date(3))).toEqual({ kind: "write" })
+      expect(s.perFood.get("Pine Nut")?.count).toBe(0)
+    })
+    it("failed load: a target 3 food at target writes without a prompt", () => {
+      expect(weeklyFoodCheckAction("Chia", true, null, date(4))).toEqual({ kind: "write" })
+    })
+    it("record, uncheck, check again on the same day prompts again while at target", () => {
+      const s = statusOn([gave(1, ["Pine Nut"])], date(2), 2, { [K("Pine Nut")]: false })
+      expect(weeklyFoodCheckAction("Pine Nut", true, s, date(2)).kind).toBe("confirm")
+    })
+  })
+
+  describe("groups with mixed targets", () => {
+    it("some checked today, one member still below target and unchecked: records only that member", () => {
+      const live = { [K("Chia")]: true }
+      const s = statusOn([gave(1, ["Chia"])], date(2), 2, live)
+      expect(weeklyGroupCheckKeys(["Chia", "Pine Nut"], live, s, date(2))).toEqual({ kind: "write", keys: [K("Pine Nut")], value: true })
+    })
+    it("target 3 member below target but checked today, target 1 member at target: removes today's give", () => {
+      const live = { [K("Chia")]: true }
+      const s = statusOn([gave(1, ["Chia", "Pine Nut"])], date(2), 2, live)
+      expect(weeklyGroupCheckKeys(["Chia", "Pine Nut"], live, s, date(2))).toEqual({ kind: "write", keys: [K("Chia")], value: false })
+    })
+    it("all at target elsewhere, one checked today: removes, does not confirm", () => {
+      const live = { [K("Pine Nut")]: true }
+      const s = statusOn([1, 2, 3].map(d => gave(d, ["Chia"])).concat(gave(4, ["Pine Nut"])), date(5), 5, live)
+      expect(weeklyGroupCheckKeys(["Chia", "Pine Nut"], live, s, date(5))).toEqual({ kind: "write", keys: [K("Pine Nut")], value: false })
+    })
+    it("all at target, none today: weekday union is sorted and de-duplicated across members", () => {
+      const rows = [gave(3, ["Chia"]), gave(1, ["Chia", "Pine Nut"]), gave(2, ["Chia"])]
+      const s = statusOn(rows, date(5), 5)
+      expect(weeklyGroupCheckKeys(["Pine Nut", "Chia"], {}, s, date(5)))
+        .toEqual({ kind: "confirm", keys: [K("Pine Nut"), K("Chia")], message: "Already given Sun, Mon, Tue. Record another?" })
+    })
+    it("failed load: every unchecked member is recorded, whatever its target", () => {
+      expect(weeklyGroupCheckKeys(["Chia", "Pine Nut", "Odd"], {}, null, date(5)))
+        .toEqual({ kind: "write", keys: [K("Chia"), K("Pine Nut"), K("Odd")], value: true })
+    })
+  })
+
+  describe("Today, past day and DayEditor agree", () => {
+    const fetched = [gave(1, ["Chia"]), gave(2, ["Chia"]), gave(3, ["Chia"]), row(date(4), 1, {}, false, 4)]
+    it("the same week gives the same prompt from Today and from DayEditor", () => {
+      const today = statusOn(fetched, date(4), 4)
+      const entry = fetched[3]
+      const rows = [...fetched.filter(r => r.doseDate !== entry.doseDate), { ...entry, checkedFoods: {} }]
+      const editor = getWeeklyFoodStatus(getWeekWindow(rows, entry.doseDate, entry.week, CYCLE), foods, entry.doseDate, entry.day)
+      expect(weeklyFoodCheckAction("Chia", true, today, date(4))).toEqual(weeklyFoodCheckAction("Chia", true, editor, date(4)))
+      expect(weeklyFoodCheckAction("Chia", true, editor, date(4)).kind).toBe("confirm")
+    })
+    it("DayEditor on an earlier day counts later gives toward the target", () => {
+      const rows = [row(date(1), 1, {}, false, 1), gave(2, ["Chia"]), gave(3, ["Chia"]), gave(4, ["Chia"])]
+      const s = getWeeklyFoodStatus(getWeekWindow(rows, date(1), 1, CYCLE), foods, date(1), 1)
+      expect(weeklyFoodCheckAction("Chia", true, s, date(1))).toEqual({ kind: "confirm", message: "Already given Mon, Tue, Wed. Record another?" })
+      const two = rows.slice(0, 3)
+      const s2 = getWeeklyFoodStatus(getWeekWindow(two, date(1), 1, CYCLE), foods, date(1), 1)
+      expect(weeklyFoodCheckAction("Chia", true, s2, date(1))).toEqual({ kind: "write" })
+    })
+    it("a past-day edit counts toward the week seen from Today", () => {
+      const edited = [gave(1, ["Chia"]), gave(2, [])]
+      expect(statusOn(edited, date(3), 3).perFood.get("Chia")?.count).toBe(1)
+      const after = [gave(1, ["Chia"]), gave(2, ["Chia"])]
+      expect(statusOn(after, date(3), 3).perFood.get("Chia")?.count).toBe(2)
+    })
+  })
+})
+
+describe("Slice 1 QA gaps: ramp gate", () => {
+  it("a weekly give alongside any other checked key still counts toward the ramp day", () => {
+    expect(countsTowardRampDay({ [K("Sesame")]: true, "morning-Milk": true })).toBe(true)
+    expect(countsTowardRampDay({ [K("Sesame")]: true, "morning-med-Cetirizine": true })).toBe(true)
+    expect(countsTowardRampDay({ [K("Sesame")]: true, [K("Flax")]: true })).toBe(false)
   })
 })
