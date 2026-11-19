@@ -3,7 +3,7 @@
 // Task 7's checklist. Each case replays the exact data the Today tab and
 // DayEditor feed into getWeekWindow/getWeeklyFoodStatus.
 import { describe, it, expect } from "vitest"
-import { getWeekWindow, getWeeklyFoodStatus, formatGivenTag, classifyDoseLogDay, weeklyFoodCheckAction, weeklyGroupCheckKeys, WeeklyFoodStatus } from "./schedule"
+import { getWeekWindow, getWeeklyFoodStatus, formatGivenTag, classifyDoseLogDay, weeklyFoodCheckAction, weeklyGroupCheckKeys, weeklyBehindLabel, WeeklyFoodStatus } from "./schedule"
 import { buildWeeklyItems, buildMorningItems } from "./morningItems"
 import { DoseLogDay, FoodGroup, ParsedSchedule, WeeklyFood } from "./types"
 
@@ -285,5 +285,59 @@ describe("QA 20: group check records only ungiven members, no prompt", () => {
     const past = [row("2026-09-06", 1, { [K("Sesame")]: true })]
     const s = todayStatus(past, "2026-09-09", 1, {})
     expect(tap(K("Sesame"), true, {}, s, "2026-09-09", "cancel").prompted).toBe("Already given Sun. Record another?")
+  })
+})
+
+// Slice 1 QA 1–4: per-food targets.
+describe("Slice 1 QA", () => {
+  const foods: WeeklyFood[] = [
+    { name: "Pumpkin Seed", dose: 0.25, unit: "tsp", prepNote: "Crush before serving", cadence: { kind: "minPerWeek", count: 3 } },
+    { name: "Pine Nut", dose: 20, unit: "nuts", prepNote: null, cadence: { kind: "minPerWeek", count: 1 } },
+  ]
+  const P = K("Pumpkin Seed")
+  const st = (rows: DoseLogDay[], today: string, day: number, live: Record<string, boolean>) => {
+    const all = [...rows.filter(r => r.doseDate !== today), row(today, 1, live, false, day)]
+    return getWeeklyFoodStatus(getWeekWindow(all, today, 1, CYCLE), foods, today, day)
+  }
+  const tap3 = (s: WeeklyFoodStatus, date: string) => weeklyFoodCheckAction("Pumpkin Seed", true, s, date)
+
+  it("QA 1: 1, 2 and 3 of 3 with no prompt, and the fourth tap prompts", () => {
+    const days = ["2026-09-06", "2026-09-07", "2026-09-08"]
+    const saved: DoseLogDay[] = []
+    days.forEach((d, i) => {
+      const s = st(saved, d, i + 1, {})
+      expect(tap3(s, d)).toEqual({ kind: "write" })
+      saved.push(row(d, 1, { [P]: true }, false, i + 1))
+      expect(st(saved, d, i + 1, { [P]: true }).perFood.get("Pumpkin Seed")?.count).toBe(i + 1)
+    })
+    const s = st(saved, "2026-09-09", 4, {})
+    expect(s.perFood.get("Pumpkin Seed")?.met).toBe(true)
+    expect(tap3(s, "2026-09-09")).toEqual({ kind: "confirm", message: "Already given Sun, Mon, Tue. Record another?" })
+  })
+
+  it("QA 2: behind on day 6 with one give, not before", () => {
+    const saved = [row("2026-09-06", 1, { [P]: true }, false, 1)]
+    expect(weeklyBehindLabel(st(saved, "2026-09-10", 5, {}).perFood.get("Pumpkin Seed")!)).toBeNull()
+    expect(weeklyBehindLabel(st(saved, "2026-09-12", 7, {}).perFood.get("Pumpkin Seed")!)).toBe("Behind: 2 more needed, 1 day left")
+  })
+
+  it("QA 3: header counts foods at target out of foods with a target", () => {
+    const saved = [row("2026-09-06", 1, { [K("Pine Nut")]: true }, false, 1)]
+    const s = st(saved, "2026-09-07", 2, {})
+    expect([s.givenCount, s.total]).toEqual([1, 2])
+  })
+
+  it("QA 4: group at target confirms with the weekday union; Record writes all; Cancel writes nothing", () => {
+    const saved = [
+      row("2026-09-06", 1, { [P]: true, [K("Pine Nut")]: true }, false, 1),
+      row("2026-09-07", 1, { [P]: true }, false, 2),
+      row("2026-09-08", 1, { [P]: true }, false, 3),
+    ]
+    const s = st(saved, "2026-09-09", 4, {})
+    const action = weeklyGroupCheckKeys(["Pumpkin Seed", "Pine Nut"], {}, s, "2026-09-09")
+    expect(action).toEqual({ kind: "confirm", keys: [P, K("Pine Nut")], message: "Already given Sun, Mon, Tue. Record another?" })
+    const record = Object.fromEntries(action.keys.map(k => [k, true]))
+    expect(st(saved, "2026-09-09", 4, record).perFood.get("Pine Nut")?.count).toBe(2)
+    expect(st(saved, "2026-09-09", 4, {}).perFood.get("Pine Nut")?.count).toBe(1)
   })
 })
