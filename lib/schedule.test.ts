@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { applyCrossCategoryCredit, treatmentRampDone, treatmentRampActive, advanceRampStepState, getRampOverrides, advanceProgressForDay, resolveRampAfterAdvance, finalizeDayRamp, calculateBufferFromProgress, todayDateString, addDays, advanceFoodProgress, classifyDoseLogDay, recomputeFoodProgressFromHistory, formatDateOnly, isSyntheticGapTimestamp, resolveDayView, dayNavBounds, getWeekWindow, getWeeklyFoodStatus, getWeeklyFoodCadence, weeklyBehindLabel, formatGivenTag, weeklyFoodCheckAction, weeklyGroupCheckKeys, getGlobalPosition } from "./schedule"
+import { applyCrossCategoryCredit, treatmentRampDone, treatmentRampActive, advanceRampStepState, getRampOverrides, advanceProgressForDay, resolveRampAfterAdvance, finalizeDayRamp, calculateBufferFromProgress, todayDateString, addDays, advanceFoodProgress, classifyDoseLogDay, recomputeFoodProgressFromHistory, formatDateOnly, isSyntheticGapTimestamp, resolveDayView, dayNavBounds, getWeekWindow, getWeeklyFoodStatus, getWeeklyFoodCadence, weeklyBehindLabel, formatGivenTag, weeklyFoodCheckAction, weeklyGroupCheckKeys, getGlobalPosition, countsTowardRampDay } from "./schedule"
 import { RecommendedFood, ReactionRamp, RampTreatmentFood, RampMaintenanceFood, ParsedSchedule, FoodProgress, DoseLogDay, WeeklyFood } from "./types"
 
 const recommendedFoods: RecommendedFood[] = [
@@ -1509,6 +1509,33 @@ describe("advancement and buffer key only on treatment foods", () => {
     expect(getGlobalPosition(full)).toEqual({ week: 1, day: 2 })
     const b = (r: ReturnType<typeof buffer>) => (r.kind === "days" ? r.count : r.kind === "behind" ? -r.count : NaN)
     expect(b(buffer(full))).toBe(b(buffer(partial)) + 1)
+  })
+
+  it("the ramp day counter ignores weekly-only days; every other key still counts (L3)", () => {
+    expect(countsTowardRampDay({ "morning-weekly-Sesame": true })).toBe(false)
+    expect(countsTowardRampDay({ "morning-weekly-Sesame": true, "morning-weekly-Flax": false })).toBe(false)
+    expect(countsTowardRampDay({ "morning-Milk": true })).toBe(true)
+    expect(countsTowardRampDay({ "morning-med-Cetirizine": true })).toBe(true)
+    expect(countsTowardRampDay({ "evening-Walnut": true })).toBe(true)
+    expect(countsTowardRampDay({})).toBe(false)
+    expect(countsTowardRampDay({ "evening-Walnut": false })).toBe(false)
+  })
+
+  it("a 3 / week food that is behind does not stop a fully given treatment day from advancing", () => {
+    const three = { ...sched, weeklyFoods: [{ name: "Sesame", dose: 1, unit: "tsp", prepNote: null, cadence: { kind: "minPerWeek" as const, count: 3 } }] }
+    const c = getWeeklyFoodCadence([], three.weeklyFoods[0], "2026-09-07", 7)
+    expect(c.slack).toBeLessThan(0)
+    const after = recomputeFoodProgressFromHistory(three, [day({ "evening-Walnut": true, "evening-Peanut": true })], start(), new Set())
+    expect(getGlobalPosition(after)).toEqual({ week: 1, day: 2 })
+  })
+
+  it("a cadence on a weekly food changes neither position nor buffer", () => {
+    const three = { ...sched, weeklyFoods: [{ name: "Sesame", dose: 1, unit: "tsp", prepNote: null, cadence: { kind: "minPerWeek" as const, count: 3 } }] }
+    const rows = [day({ ...nonTreatment, "evening-Walnut": true, "evening-Peanut": true })]
+    const plain = recomputeFoodProgressFromHistory(sched, rows, start(), new Set())
+    const withCadence = recomputeFoodProgressFromHistory(three, rows, start(), new Set())
+    expect(getGlobalPosition(withCadence)).toEqual(getGlobalPosition(plain))
+    expect(buffer(withCadence)).toEqual(buffer(plain))
   })
 
   it("the reaction-ramp step logic ignores weekly, maintenance-food and med keys for treatment foods (Reviewer L3)", () => {

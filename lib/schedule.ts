@@ -459,6 +459,15 @@ export function resolveRampAfterAdvance(
   return { nextRamp, justFinishedTreatment, fullyDone }
 }
 
+/**
+ * Decision 11 (L3): a day counts toward the reaction-ramp day counter when
+ * anything other than a weekly-section food was checked. Weekly gives alone
+ * never move the ramp.
+ */
+export function countsTowardRampDay(checkedFoods: Record<string, boolean>): boolean {
+  return Object.entries(checkedFoods).some(([key, val]) => val && !key.startsWith("morning-weekly-"))
+}
+
 export interface FinalizeDayRampResult {
   updatedRamp: ReactionRamp | null
   justFinishedTreatment: boolean

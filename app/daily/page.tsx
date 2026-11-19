@@ -28,7 +28,7 @@ import {
   markRampFinalized,
   upsertCheckedFood,
 } from "@/lib/supabase"
-import { todayDateString, addDays, formatDateOnly, getTreatmentFoodsForWeek, getGlobalPosition, getRampOverrides, positionFromIndex, MS_PER_DAY, finalizeDayRamp, recomputeFoodProgressFromHistory, MAX_BACK_DAYS } from "@/lib/schedule"
+import { todayDateString, addDays, formatDateOnly, getTreatmentFoodsForWeek, getGlobalPosition, getRampOverrides, positionFromIndex, MS_PER_DAY, finalizeDayRamp, countsTowardRampDay, recomputeFoodProgressFromHistory, MAX_BACK_DAYS } from "@/lib/schedule"
 import DailyView from "@/components/DailyView"
 
 type BannerInfo =
@@ -237,7 +237,8 @@ export default function DailyPage() {
             // gap day (nothing tapped, not even a real completion) must not
             // increment ramp_day, or a family who simply didn't open the app
             // for a stretch would see their ramp silently advance regardless.
-            if (ramp && Object.values(entry.checkedFoods).some(Boolean)) {
+            // Weekly-section gives alone do not count (decision 11).
+            if (ramp && countsTowardRampDay(entry.checkedFoods)) {
               // The day being finalized, not "now" — this flows into
               // PreviousRamp.endedAt, the archived clinical record of when a
               // ramp actually finished.
