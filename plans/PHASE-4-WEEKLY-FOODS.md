@@ -29,7 +29,14 @@
 2. **Cycle boundary for archived days:** rows are kept on the same side of `cycleStartDate` as the target date, so DayEditor on a prior-cycle day still gets a window.
 3. **Weekly food list:** status and rows always use the **current** schedule's `weeklyFoods` (`schedule` in the Today tab, `fallbackSchedule` in DayEditor), never a row's snapshot.
 4. **Header tap:** the header row toggles expand/collapse only. The badge is a text pill.
-5. **Repeat-give confirmation (amendment 2026-10-17, Project Owner decision on spec rule 5, option b).** Tasks 1 to 7 are built and committed. Tasks 8 to 10 add the confirmation. The prompt rule is pure (`lib/schedule.ts`) and applied inside `WeeklyFoodsSection`, so the Today tab and DayEditor share it with no caller changes. The sheet copies the History delete sheet (`app/history/page.tsx:208`), the app's only confirmation pattern, as a new `components/ui/ConfirmSheet.tsx`. History itself is not touched. ⚠️ GAP: a weekly group tap when every member was given on another day and none today does nothing (spec rule 10.3). Proposed, awaiting Project Owner confirmation before Task 9.
+5. **Repeat-give confirmation (amendment 2026-10-17, Project Owner decision on spec rule 5, option b).** Tasks 1 to 7 are built and committed. Tasks 8 to 10 add the confirmation. The prompt rule is pure (`lib/schedule.ts`) and applied inside `WeeklyFoodsSection`, so the Today tab and DayEditor share it with no caller changes. The sheet copies the History delete sheet (`app/history/page.tsx:208`), the app's only confirmation pattern, as a new `components/ui/ConfirmSheet.tsx`. History itself is not touched. Tasks 8 to 10 built 2026-11-03 (c35c90b, 2887917, ad3987b). Rule 10.3 resolved 2026-11-19: superseded by decision 7.
+
+6. **Slice 1, per-food weekly targets (Project Owner, 2026-11-19).** Cadence is stored on each `WeeklyFood` inside `schedules.parsed_data` (no migration). Missing cadence means a target of 1, so stored schedules keep working. App code (`lib/cadence.ts`), not the model, turns the section header into a cadence. Weekly-section foods are maintenance: track only, never block. Tasks 8 to 10 stay on the branch and do not ship before Slice 1.
+7. **Group confirmation (spec rule 12.3).** When every member is at target on other days and none is checked today, the group tap shows the single-food confirmation with the weekday union. Replaces the earlier "does nothing" proposal.
+8. **Name-based give lookup.** A day counts as a give if `morning-weekly-<name>`, `morning-<name>` or `evening-<name>` is true. Medication keys never count. Each day counts once.
+9. **Slack and the behind marker.** Slack = days still available (7 minus the viewed day's treatment day, plus 1 if not yet given that day) minus gives still needed. The marker shows on the Today tab only. ⚠️ GAP: Today-only is the Architect's proposal; needs Project Owner confirmation.
+10. **Ad hoc group members.** A member with no target counts as below target, so a group tap records it silently. ⚠️ GAP: proposal, needs Project Owner confirmation.
+11. **Ramp gate (L3).** `countsTowardRampDay(checkedFoods)` in `lib/schedule.ts`, true when any checked key does not start with `morning-weekly-`. Used at `app/daily/page.tsx:240`.
 
 ## File Structure
 
@@ -1460,3 +1467,45 @@ Claude-Session: https://claude.ai/code/session_01PLuyDVXXyUeSewp2QTt1QN"
 - [ ] Add QA scenario tests for items 17 to 20 to `lib/weeklyFoods.qa.test.ts` (prompt rule through the Today and DayEditor overlays).
 - [ ] Reviewer gate on Tasks 8 and 9, then QA items 17 to 21 (on-device items go to Project Owner UI sign-off).
 - [ ] Update BRIEF.md Current Status and commit.
+
+---
+
+## Slice 1: per-food weekly targets (Tasks 11 to 17, written 2026-11-19, not built)
+
+Task-level contract. On Project Owner go, the Architect writes full step code (tests first) under each task before Dev starts.
+
+### Task 11: Cadence model and header parsing
+- Modify `lib/types.ts`: `WeeklyCadence` (min per week count, max per week count, cycle days list, ad hoc); optional `cadence`, `cadenceText`, `cadenceNeedsReview` on `WeeklyFood`.
+- Create `lib/cadence.ts`: `parseCadenceText(text)` returns `{ cadence, needsReview }`; `weeklyTarget(food)` returns a number or null; `applyCadence(schedule)` sets the fields on every weekly food.
+- Test `lib/cadence.test.ts`: every header in spec Testing item 2.
+
+### Task 12: Target-aware weekly status
+- `lib/schedule.ts`: `getWeeklyFoodCadence(windowRows, food, targetDate, targetDay)`; `getWeeklyFoodStatus(windowRows, weeklyFoods, targetDate, targetDay)` gains `perFood` and target-based counts; name-based lookup (decision 8).
+- Callers: `components/DailyView.tsx` (target day `treatmentAnchor.day` for Today, row `day` for past), `components/DayEditor.tsx` (`entry.day`), `lib/weeklyFoods.qa.test.ts`.
+- Tests: spec Testing item 3; existing weekly-status tests updated to the new signature.
+
+### Task 13: Target-aware prompt rules
+- `weeklyFoodCheckAction`: confirm only when the count on other days is at least target; never for ad hoc.
+- `weeklyGroupCheckKeys` returns either write (keys, value) or confirm (keys, message) per spec rule 12.
+- Tests: spec Testing item 4.
+
+### Task 14: UI for targets
+- `components/WeeklyFoodsSection.tsx`: header "N of M done" or "No weekly targets"; per-row counter for targets above 1; tint at target; behind marker on Today only; pending confirmation holds a list of keys.
+- `components/FoodItem.tsx` and `components/FoodGroupRow.tsx`: optional counter and behind-marker text props.
+- Grayscale check of the marker and tint before handing to QA.
+
+### Task 15: Parser, Edit Foods, review screens
+- `app/api/parse-schedule/route.ts`: prompt asks for `cadenceText`; non-daily, non-treatment, non-range, non-med sections go to `weeklyFoods`; medication examples no longer name drugs; `applyCadence` runs before the response.
+- `app/edit-foods/page.tsx`: "Times per week" field per weekly food; review flag with the header and "Looks right".
+- `components/ScheduleReview.tsx`, `components/NewCycleReview.tsx`: read-only cadence text and flag.
+
+### Task 16: Ramp gate and hard rules
+- `lib/schedule.ts`: `countsTowardRampDay`; `app/daily/page.tsx:240` uses it.
+- Tests: spec Testing items 5 and 6, added to the "advancement and buffer key only on treatment foods" block.
+
+### Task 17: Verification
+- `npx vitest run`, `npx tsc --noEmit`, `npm run build`.
+- QA scenario tests for spec QA items 1 to 4 in `lib/weeklyFoods.qa.test.ts`.
+- Parse the confirmed 11/16 notes through the local route (no database writes) and report the five checks.
+- Reviewer gate, then QA. On-device items to Project Owner UI sign-off.
+- Update BRIEF.md Current Status and commit.
