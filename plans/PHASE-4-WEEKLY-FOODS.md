@@ -34,9 +34,12 @@
 6. **Slice 1, per-food weekly targets (Project Owner, 2026-11-19).** Cadence is stored on each `WeeklyFood` inside `schedules.parsed_data` (no migration). Missing cadence means a target of 1, so stored schedules keep working. App code (`lib/cadence.ts`), not the model, turns the section header into a cadence. Weekly-section foods are maintenance: track only, never block. Tasks 8 to 10 stay on the branch and do not ship before Slice 1.
 7. **Group confirmation (spec rule 12.3).** When every member is at target on other days and none is checked today, the group tap shows the single-food confirmation with the weekday union. Replaces the earlier "does nothing" proposal.
 8. **Name-based give lookup.** A day counts as a give if `morning-weekly-<name>`, `morning-<name>` or `evening-<name>` is true. Medication keys never count. Each day counts once.
-9. **Slack and the behind marker.** Slack = days still available (7 minus the viewed day's treatment day, plus 1 if not yet given that day) minus gives still needed. The marker shows on the Today tab only. ⚠️ GAP: Today-only is the Architect's proposal; needs Project Owner confirmation.
-10. **Ad hoc group members.** A member with no target counts as below target, so a group tap records it silently. ⚠️ GAP: proposal, needs Project Owner confirmation.
+9. **Slack and the behind marker.** Slack = days still available (7 minus the viewed day's treatment day, plus 1 if not yet given that day) minus gives still needed. The marker shows on the Today tab only. Approved by Project Owner 2026-11-19.
+10. **Ad hoc group members.** A member with no target counts as below target, so a group tap records it silently. Approved by Project Owner 2026-11-19, with a test.
 11. **Ramp gate (L3).** `countsTowardRampDay(checkedFoods)` in `lib/schedule.ts`, true when any checked key does not start with `morning-weekly-`. Used at `app/daily/page.tsx:240`.
+12. **Cadence is a standalone type (Project Owner, 2026-11-19).** `Cadence` is exported from `lib/types.ts` on its own, and `WeeklyFood.cadence` references it. No cadence behavior is added to treatment or daily foods in this slice. A 3x food may become a treatment food later, and the type must be reusable then. Medication keys are excluded from the name lookup (approved 2026-11-19).
+13. **Groups and targets.** A weekly group card is tinted when it has at least one member with a target and every member with a target has met it. On the Today tab the group card shows one behind marker that names each behind member, for example "Behind: Flax 2 more needed, 1 day left". The group card shows no counter; the members' own rows inside the expanded group stay as they are. Flagged for Project Owner UI sign-off.
+14. **Behind marker look.** A small dark pill (`--color-text-primary` background, white text) with a warning-triangle icon and the text label. It is the only dark-filled element on a weekly row, so it reads by brightness in grayscale. Flagged for Project Owner UI sign-off.
 
 ## File Structure
 
@@ -1470,42 +1473,977 @@ Claude-Session: https://claude.ai/code/session_01PLuyDVXXyUeSewp2QTt1QN"
 
 ---
 
-## Slice 1: per-food weekly targets (Tasks 11 to 17, written 2026-11-19, not built)
+## Slice 1: per-food weekly targets (Tasks 11 to 17)
 
-Task-level contract. On Project Owner go, the Architect writes full step code (tests first) under each task before Dev starts.
+Written 2026-11-19 after Project Owner go. Spec: `docs/superpowers/specs/2026-10-13-weekly-foods-tracker-design.md` (2026-11-19 revision). Criteria: BRIEF.md ticket "Weekly Maintenance Foods tracker", 1 to 22.
+
+Global constraints for Tasks 11 to 17:
+1. No migration. Cadence lives in `schedules.parsed_data`.
+2. Weekly-section foods and medications never move or block position and never change buffer.
+3. No cadence behavior on treatment or daily foods (decision 12).
+4. No pop-ups other than the existing repeat-give confirmation.
+5. Never color alone: every state also has a text label.
+6. Tests live in `lib/` (no vitest alias for `@/`). Run with `npx vitest run`.
+
+---
 
 ### Task 11: Cadence model and header parsing
-- Modify `lib/types.ts`: `WeeklyCadence` (min per week count, max per week count, cycle days list, ad hoc); optional `cadence`, `cadenceText`, `cadenceNeedsReview` on `WeeklyFood`.
-- Create `lib/cadence.ts`: `parseCadenceText(text)` returns `{ cadence, needsReview }`; `weeklyTarget(food)` returns a number or null; `applyCadence(schedule)` sets the fields on every weekly food.
-- Test `lib/cadence.test.ts`: every header in spec Testing item 2.
+
+**Files:**
+- Modify: `lib/types.ts` (`WeeklyFood`, new `Cadence`)
+- Create: `lib/cadence.ts`
+- Test: `lib/cadence.test.ts`
+
+**Interfaces produced:**
+- `type Cadence = { kind: "minPerWeek"; count: number } | { kind: "maxPerWeek"; count: number } | { kind: "cycleDays"; days: number[] } | { kind: "adHoc" }`
+- `parseCadenceText(text: string | null | undefined): { cadence: Cadence; needsReview: boolean }`
+- `weeklyTarget(food: WeeklyFood): number | null`
+- `applyCadence(schedule: ParsedSchedule): ParsedSchedule`
+- `setWeeklyTarget(food: WeeklyFood, target: number | null): WeeklyFood`
+- `confirmCadence(food: WeeklyFood): WeeklyFood`
+- `cadenceLabel(food: WeeklyFood): string`
+- `cadenceReviewText(food: WeeklyFood): string | null`
+
+- [ ] **Step 1: Write the failing tests** in `lib/cadence.test.ts`:
+
+```ts
+import { describe, it, expect } from "vitest"
+import { parseCadenceText, weeklyTarget, applyCadence, setWeeklyTarget, confirmCadence, cadenceLabel, cadenceReviewText } from "./cadence"
+import { ParsedSchedule, WeeklyFood } from "./types"
+
+const food = (extra: Partial<WeeklyFood> = {}): WeeklyFood => ({ name: "Chia", dose: 0.25, unit: "tsp", prepNote: null, ...extra })
+
+describe("parseCadenceText", () => {
+  const min = (count: number) => ({ cadence: { kind: "minPerWeek", count }, needsReview: false })
+  const review = { cadence: { kind: "adHoc" }, needsReview: true }
+  it.each([
+    ["Weekly", min(1)],
+    ["Once a week", min(1)],
+    ["1x / week", min(1)],
+    ["3 / Week", min(3)],
+    ["3/week", min(3)],
+    ["3x/week", min(3)],
+    ["3 times a week", min(3)],
+    ["2 per week", min(2)],
+    ["Weekly Maintenance Foods:", min(1)],
+    ["Up to 2 / week", { cadence: { kind: "maxPerWeek", count: 2 }, needsReview: false }],
+    ["Days 1, 4", { cadence: { kind: "cycleDays", days: [1, 4] }, needsReview: false }],
+    ["Every other day", review],
+    ["3-5x/week", review],
+    ["", review],
+    ["8 / week", review],
+  ])("%s", (text, expected) => {
+    expect(parseCadenceText(text)).toEqual(expected)
+  })
+  it("treats a missing header as ad hoc, flagged", () => {
+    expect(parseCadenceText(undefined)).toEqual(review)
+  })
+})
+
+describe("weeklyTarget", () => {
+  it("is 1 when cadence is missing (schedules saved before Slice 1)", () => {
+    expect(weeklyTarget(food())).toBe(1)
+  })
+  it("is the min-per-week count", () => {
+    expect(weeklyTarget(food({ cadence: { kind: "minPerWeek", count: 3 } }))).toBe(3)
+  })
+  it("is null for max, cycle-day and ad hoc cadences", () => {
+    expect(weeklyTarget(food({ cadence: { kind: "maxPerWeek", count: 2 } }))).toBeNull()
+    expect(weeklyTarget(food({ cadence: { kind: "cycleDays", days: [1, 4] } }))).toBeNull()
+    expect(weeklyTarget(food({ cadence: { kind: "adHoc" } }))).toBeNull()
+  })
+})
+
+describe("applyCadence", () => {
+  const schedule = (weeklyFoods: WeeklyFood[]): ParsedSchedule => ({ maintenanceFoods: [], weeklyFoods, treatmentFoods: [], recommendedFoods: [], medications: [] })
+  it("sets cadence from cadenceText and flags only unrecognized headers", () => {
+    const out = applyCadence(schedule([
+      food({ name: "Pumpkin Seed", cadenceText: "3 / Week" }),
+      food({ name: "Pine Nut", cadenceText: "Weekly" }),
+      food({ name: "Odd", cadenceText: "Every other day" }),
+    ]))
+    expect(out.weeklyFoods[0]).toEqual(expect.objectContaining({ cadence: { kind: "minPerWeek", count: 3 }, cadenceText: "3 / Week" }))
+    expect(out.weeklyFoods[0].cadenceNeedsReview).toBeUndefined()
+    expect(out.weeklyFoods[1].cadence).toEqual({ kind: "minPerWeek", count: 1 })
+    expect(out.weeklyFoods[2]).toEqual(expect.objectContaining({ cadence: { kind: "adHoc" }, cadenceNeedsReview: true }))
+  })
+  it("keeps a food with no header as ad hoc and flagged, never dropped", () => {
+    const out = applyCadence(schedule([food()]))
+    expect(out.weeklyFoods).toHaveLength(1)
+    expect(out.weeklyFoods[0]).toEqual(expect.objectContaining({ cadence: { kind: "adHoc" }, cadenceNeedsReview: true }))
+  })
+  it("ignores a non-string cadenceText from the model", () => {
+    const out = applyCadence(schedule([food({ cadenceText: 3 as unknown as string })]))
+    expect(out.weeklyFoods[0].cadenceText).toBeUndefined()
+    expect(out.weeklyFoods[0].cadenceNeedsReview).toBe(true)
+  })
+  it("leaves every other section untouched", () => {
+    const s = { ...schedule([]), maintenanceFoods: [{ name: "Milk", dose: 1, unit: "ml", capped: true, prepNote: null }] }
+    expect(applyCadence(s).maintenanceFoods).toBe(s.maintenanceFoods)
+  })
+})
+
+describe("Edit Foods helpers", () => {
+  it("setWeeklyTarget sets min per week and clears the flag", () => {
+    const out = setWeeklyTarget(food({ cadence: { kind: "adHoc" }, cadenceNeedsReview: true }), 3)
+    expect(out.cadence).toEqual({ kind: "minPerWeek", count: 3 })
+    expect(out.cadenceNeedsReview).toBeUndefined()
+  })
+  it("setWeeklyTarget with null makes the food ad hoc", () => {
+    expect(setWeeklyTarget(food(), null).cadence).toEqual({ kind: "adHoc" })
+  })
+  it("confirmCadence clears the flag and keeps the cadence", () => {
+    const out = confirmCadence(food({ cadence: { kind: "adHoc" }, cadenceNeedsReview: true }))
+    expect(out.cadence).toEqual({ kind: "adHoc" })
+    expect(out.cadenceNeedsReview).toBeUndefined()
+  })
+})
+
+describe("cadence labels", () => {
+  it("names each cadence", () => {
+    expect(cadenceLabel(food())).toBe("1 / week")
+    expect(cadenceLabel(food({ cadence: { kind: "minPerWeek", count: 3 } }))).toBe("3 / week")
+    expect(cadenceLabel(food({ cadence: { kind: "maxPerWeek", count: 2 } }))).toBe("Up to 2 / week")
+    expect(cadenceLabel(food({ cadence: { kind: "cycleDays", days: [1, 4] } }))).toBe("Days 1, 4")
+    expect(cadenceLabel(food({ cadence: { kind: "adHoc" } }))).toBe("No weekly target")
+  })
+  it("review text quotes the header, or says there was none", () => {
+    expect(cadenceReviewText(food())).toBeNull()
+    expect(cadenceReviewText(food({ cadenceNeedsReview: true, cadenceText: "Every other day" })))
+      .toBe("Check this food: the notes said 'Every other day'")
+    expect(cadenceReviewText(food({ cadenceNeedsReview: true })))
+      .toBe("Check this food: the notes gave no times per week")
+  })
+})
+```
+
+- [ ] **Step 2: Run to verify it fails.** `npx vitest run lib/cadence.test.ts`. Expected: FAIL, cannot resolve `./cadence`.
+
+- [ ] **Step 3: Add the type** to `lib/types.ts`, replacing `WeeklyFood`:
+
+```ts
+/**
+ * How often a food is due per cycle week. Standalone so treatment or daily
+ * foods can reuse it later; in Slice 1 only WeeklyFood carries it.
+ */
+export type Cadence =
+  | { kind: "minPerWeek"; count: number }
+  | { kind: "maxPerWeek"; count: number }
+  | { kind: "cycleDays"; days: number[] }
+  | { kind: "adHoc" }
+
+export interface WeeklyFood {
+  name: string
+  dose: number
+  unit: string
+  prepNote: string | null
+  /** Missing means min per week 1, so schedules saved before Slice 1 keep working. */
+  cadence?: Cadence
+  /** The plan-of-care section header as written, e.g. "3 / Week". */
+  cadenceText?: string
+  /** The header was not recognized. Edit Foods asks the family to check it. */
+  cadenceNeedsReview?: boolean
+}
+```
+
+- [ ] **Step 4: Create `lib/cadence.ts`:**
+
+```ts
+import { Cadence, ParsedSchedule, WeeklyFood } from "./types"
+
+// Spec rule 13: app code, not the model, turns a section header into a cadence.
+const PER_WEEK = String.raw`\s*(?:x|times)?\s*(?:\/|per|a)\s*week`
+
+export function parseCadenceText(text: string | null | undefined): { cadence: Cadence; needsReview: boolean } {
+  const t = (text ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/:$/, "")
+    .replace(/( maintenance)?( foods?)?$/, "")
+    .trim()
+  const inWeek = (n: number) => Number.isInteger(n) && n >= 1 && n <= 7
+  const flagged = { cadence: { kind: "adHoc" } as Cadence, needsReview: true }
+
+  if (t === "weekly" || /^once (a|per) week$/.test(t)) {
+    return { cadence: { kind: "minPerWeek", count: 1 }, needsReview: false }
+  }
+  const upTo = t.match(new RegExp(`^up to (\\d+)${PER_WEEK}$`))
+  if (upTo) {
+    const n = Number(upTo[1])
+    return inWeek(n) ? { cadence: { kind: "maxPerWeek", count: n }, needsReview: false } : flagged
+  }
+  const days = t.match(/^days? (\d+(?:\s*(?:,|and|&)\s*\d+)*)$/)
+  if (days) {
+    const list = days[1].split(/\s*(?:,|and|&)\s*/).map(Number)
+    return list.every(inWeek)
+      ? { cadence: { kind: "cycleDays", days: [...new Set(list)].sort((a, b) => a - b) }, needsReview: false }
+      : flagged
+  }
+  const perWeek = t.match(new RegExp(`^(\\d+)${PER_WEEK}$`))
+  if (perWeek && inWeek(Number(perWeek[1]))) {
+    return { cadence: { kind: "minPerWeek", count: Number(perWeek[1]) }, needsReview: false }
+  }
+  return flagged
+}
+
+/** Gives per cycle week the food should get, or null when it has no target (ad hoc). */
+export function weeklyTarget(food: WeeklyFood): number | null {
+  const cadence = food.cadence ?? { kind: "minPerWeek", count: 1 }
+  return cadence.kind === "minPerWeek" ? cadence.count : null
+}
+
+/** Runs after the model parse: sets cadence and the review flag on every weekly food. */
+export function applyCadence(schedule: ParsedSchedule): ParsedSchedule {
+  return {
+    ...schedule,
+    weeklyFoods: schedule.weeklyFoods.map(food => {
+      const text = typeof food.cadenceText === "string" ? food.cadenceText.trim() : ""
+      const { cadence, needsReview } = parseCadenceText(text)
+      return { ...food, cadence, cadenceText: text || undefined, cadenceNeedsReview: needsReview || undefined }
+    }),
+  }
+}
+
+/** Edit Foods "Times per week": a number sets a target, blank (null) makes it ad hoc. Clears the flag. */
+export function setWeeklyTarget(food: WeeklyFood, target: number | null): WeeklyFood {
+  const cadence: Cadence = target === null ? { kind: "adHoc" } : { kind: "minPerWeek", count: target }
+  return { ...food, cadence, cadenceNeedsReview: undefined }
+}
+
+/** Edit Foods "Looks right": keep the cadence, clear the flag. */
+export function confirmCadence(food: WeeklyFood): WeeklyFood {
+  return { ...food, cadenceNeedsReview: undefined }
+}
+
+/** Read-only cadence text for the parse review screens. */
+export function cadenceLabel(food: WeeklyFood): string {
+  const cadence = food.cadence ?? { kind: "minPerWeek", count: 1 }
+  switch (cadence.kind) {
+    case "minPerWeek": return `${cadence.count} / week`
+    case "maxPerWeek": return `Up to ${cadence.count} / week`
+    case "cycleDays": return `Days ${cadence.days.join(", ")}`
+    case "adHoc": return "No weekly target"
+  }
+}
+
+export function cadenceReviewText(food: WeeklyFood): string | null {
+  if (!food.cadenceNeedsReview) return null
+  return food.cadenceText
+    ? `Check this food: the notes said '${food.cadenceText}'`
+    : "Check this food: the notes gave no times per week"
+}
+```
+
+- [ ] **Step 5: Run to verify it passes.** `npx vitest run lib/cadence.test.ts`. Expected: PASS. Then `npx tsc --noEmit`: clean.
+
+- [ ] **Step 6: Commit.** `git add lib/types.ts lib/cadence.ts lib/cadence.test.ts && git commit -m "feat(cadence): Cadence type and section-header parsing for weekly foods"`
+
+---
 
 ### Task 12: Target-aware weekly status
-- `lib/schedule.ts`: `getWeeklyFoodCadence(windowRows, food, targetDate, targetDay)`; `getWeeklyFoodStatus(windowRows, weeklyFoods, targetDate, targetDay)` gains `perFood` and target-based counts; name-based lookup (decision 8).
-- Callers: `components/DailyView.tsx` (target day `treatmentAnchor.day` for Today, row `day` for past), `components/DayEditor.tsx` (`entry.day`), `lib/weeklyFoods.qa.test.ts`.
-- Tests: spec Testing item 3; existing weekly-status tests updated to the new signature.
+
+**Files:**
+- Modify: `lib/schedule.ts` (`WeeklyFoodStatus`, `getWeeklyFoodStatus`, new `WeeklyFoodCadence`, `getWeeklyFoodCadence`, `weeklyBehindLabel`)
+- Modify: `components/DailyView.tsx:189-190`, `components/DayEditor.tsx:123-124`
+- Test: `lib/schedule.test.ts` (new block "getWeeklyFoodCadence")
+
+**Interfaces:**
+- Consumes: `weeklyTarget` (Task 11).
+- Produces:
+  - `interface WeeklyFoodCadence { count: number; target: number | null; met: boolean; slack: number | null }`
+  - `getWeeklyFoodCadence(windowRows: DoseLogDay[], food: WeeklyFood, targetDate: string | null, targetDay: number | null): WeeklyFoodCadence`
+  - `getWeeklyFoodStatus(windowRows, weeklyFoods, targetDate: string | null = null, targetDay: number | null = null): WeeklyFoodStatus`, where `WeeklyFoodStatus` gains `perFood: Map<string, WeeklyFoodCadence>`; `givenCount` = foods at target; `total` = foods with a target.
+  - `weeklyBehindLabel(c: WeeklyFoodCadence): string | null`
+
+- [ ] **Step 1: Write the failing tests**, appended after the `describe("getWeeklyFoodStatus")` block in `lib/schedule.test.ts` (add `getWeeklyFoodCadence, weeklyBehindLabel` to the import):
+
+```ts
+describe("getWeeklyFoodCadence", () => {
+  const three: WeeklyFood = { name: "Chia", dose: 0.25, unit: "tsp", prepNote: null, cadence: { kind: "minPerWeek", count: 3 } }
+  const one: WeeklyFood = { name: "Chia", dose: 0.25, unit: "tsp", prepNote: null }
+  const adHoc: WeeklyFood = { ...one, cadence: { kind: "adHoc" } }
+  const given = (date: string, key = "morning-weekly-Chia") => wkRow(date, 1, { [key]: true })
+
+  it("target 1: met after one give", () => {
+    expect(getWeeklyFoodCadence([given("2026-09-01")], one, "2026-09-03", 3)).toEqual({ count: 1, target: 1, met: true, slack: 5 })
+  })
+  it("target 3: two gives is not met", () => {
+    const c = getWeeklyFoodCadence([given("2026-09-01"), given("2026-09-02")], three, "2026-09-03", 3)
+    expect([c.count, c.target, c.met]).toEqual([2, 3, false])
+  })
+  it("counts a give from each food key prefix, by name, any case", () => {
+    const rows = [given("2026-09-01"), given("2026-09-02", "morning-Chia"), given("2026-09-03", "evening-chia")]
+    expect(getWeeklyFoodCadence(rows, three, "2026-09-04", 4).count).toBe(3)
+  })
+  it("ignores medication keys", () => {
+    const rows = [given("2026-09-01", "morning-med-Chia"), given("2026-09-02", "evening-med-Chia")]
+    expect(getWeeklyFoodCadence(rows, three, "2026-09-03", 3).count).toBe(0)
+  })
+  it("counts a day once when it has several keys for the food", () => {
+    const rows = [wkRow("2026-09-01", 1, { "morning-weekly-Chia": true, "morning-Chia": true })]
+    expect(getWeeklyFoodCadence(rows, three, "2026-09-02", 2).count).toBe(1)
+  })
+  it("ignores false keys", () => {
+    expect(getWeeklyFoodCadence([wkRow("2026-09-01", 1, { "morning-weekly-Chia": false })], three, "2026-09-02", 2).count).toBe(0)
+  })
+  it("slack on day 1 with nothing given is 7 days minus 3 needed", () => {
+    expect(getWeeklyFoodCadence([], three, "2026-09-01", 1).slack).toBe(4)
+  })
+  it("slack on day 5: 3 days left (5, 6, 7) for 3 gives is 0, not behind", () => {
+    expect(getWeeklyFoodCadence([], three, "2026-09-05", 5).slack).toBe(0)
+  })
+  it("slack on day 5 after today's give: 2 days left for 2 gives is 0", () => {
+    expect(getWeeklyFoodCadence([given("2026-09-05")], three, "2026-09-05", 5).slack).toBe(0)
+  })
+  it("slack on day 6 with one give is 0, not behind: 2 days left, 2 needed", () => {
+    expect(getWeeklyFoodCadence([given("2026-09-01")], three, "2026-09-06", 6).slack).toBe(0)
+  })
+  it("slack on day 7 with one give is behind", () => {
+    const c = getWeeklyFoodCadence([given("2026-09-01")], three, "2026-09-07", 7)
+    expect(c.slack).toBe(-1)
+    expect(weeklyBehindLabel(c)).toBe("Behind: 2 more needed, 1 day left")
+  })
+  it("slack on day 7 after today's give, still short", () => {
+    const c = getWeeklyFoodCadence([given("2026-09-01"), given("2026-09-07")], three, "2026-09-07", 7)
+    expect(c.slack).toBe(-1)
+    expect(weeklyBehindLabel(c)).toBe("Behind: 1 more needed, 0 days left")
+  })
+  it("no behind label at or above zero slack", () => {
+    expect(weeklyBehindLabel(getWeeklyFoodCadence([], three, "2026-09-05", 5))).toBeNull()
+  })
+  it("ad hoc: count only, no target, never met, no slack", () => {
+    expect(getWeeklyFoodCadence([given("2026-09-01")], adHoc, "2026-09-07", 7)).toEqual({ count: 1, target: null, met: false, slack: null })
+    expect(weeklyBehindLabel(getWeeklyFoodCadence([], adHoc, "2026-09-07", 7))).toBeNull()
+  })
+  it("slack is null without a target day", () => {
+    expect(getWeeklyFoodCadence([], three, null, null).slack).toBeNull()
+  })
+})
+
+describe("getWeeklyFoodStatus with targets", () => {
+  const foods: WeeklyFood[] = [
+    { name: "Chia", dose: 1, unit: "tsp", prepNote: null, cadence: { kind: "minPerWeek", count: 3 } },
+    { name: "Pine Nut", dose: 20, unit: "nuts", prepNote: null },
+    { name: "Odd", dose: 1, unit: "tsp", prepNote: null, cadence: { kind: "adHoc" } },
+  ]
+  it("counts foods at target out of foods with a target", () => {
+    const rows = [
+      wkRow("2026-09-01", 1, { "morning-weekly-Chia": true, "morning-weekly-Pine Nut": true, "morning-weekly-Odd": true }),
+      wkRow("2026-09-02", 1, { "morning-weekly-Chia": true }),
+    ]
+    const s = getWeeklyFoodStatus(rows, foods, "2026-09-03", 3)
+    expect([s.givenCount, s.total, s.allGiven]).toEqual([1, 2, false])
+    expect(s.perFood.get("Chia")).toEqual({ count: 2, target: 3, met: false, slack: 4 })
+    expect(s.perFood.get("Odd")?.target).toBeNull()
+    expect(s.givenDates.get("Chia")).toEqual(["2026-09-01", "2026-09-02"])
+  })
+  it("is all given once every food with a target is met", () => {
+    const rows = ["01", "02", "03"].map(d => wkRow(`2026-09-${d}`, 1, { "morning-weekly-Chia": true, "morning-weekly-Pine Nut": true }))
+    expect(getWeeklyFoodStatus(rows, foods, "2026-09-03", 3).allGiven).toBe(true)
+  })
+  it("is never all given when no food has a target", () => {
+    const s = getWeeklyFoodStatus([wkRow("2026-09-01", 1, { "morning-weekly-Odd": true })], [foods[2]], "2026-09-01", 1)
+    expect([s.total, s.allGiven]).toEqual([0, false])
+  })
+})
+```
+
+- [ ] **Step 2: Run to verify it fails.** `npx vitest run lib/schedule.test.ts`. Expected: FAIL, `getWeeklyFoodCadence` is not exported.
+
+- [ ] **Step 3: Implement** in `lib/schedule.ts`. Add `import { weeklyTarget } from "./cadence"` at the top and `WeeklyFood` stays imported. Replace the `WeeklyFoodStatus` interface and `getWeeklyFoodStatus` with:
+
+```ts
+export interface WeeklyFoodCadence {
+  /** Days in the week window with a give. */
+  count: number
+  /** Min gives per week, or null for a food with no target (ad hoc). */
+  target: number | null
+  met: boolean
+  /** Days still available minus gives still needed. Null without a target or target day. */
+  slack: number | null
+}
+
+export interface WeeklyFoodStatus {
+  /** Weekly food name → ascending dose_dates in the window with a give. */
+  givenDates: Map<string, string[]>
+  perFood: Map<string, WeeklyFoodCadence>
+  /** Foods that have met their target. */
+  givenCount: number
+  /** Foods that have a target. */
+  total: number
+  /** Every food with a target has met it. False when no food has one. */
+  allGiven: boolean
+}
+
+// Decision 8: a give is any food key for this name, whatever its prefix.
+// Medication keys never count (stripFoodKeyPrefix drops them). A day counts once.
+function foodGiveDates(windowRows: DoseLogDay[], name: string): string[] {
+  const want = name.trim().toLowerCase()
+  const dates = new Set<string>()
+  for (const row of windowRows) {
+    const given = Object.entries(row.checkedFoods).some(
+      ([key, val]) => val && stripFoodKeyPrefix(key)?.trim().toLowerCase() === want
+    )
+    if (given) dates.add(row.doseDate)
+  }
+  return [...dates].sort()
+}
+
+function cadenceFromDates(dates: string[], food: WeeklyFood, targetDate: string | null, targetDay: number | null): WeeklyFoodCadence {
+  const count = dates.length
+  const target = weeklyTarget(food)
+  const met = target !== null && count >= target
+  let slack: number | null = null
+  if (target !== null && targetDay !== null) {
+    const needed = Math.max(0, target - count)
+    const givenOnTarget = targetDate !== null && dates.includes(targetDate)
+    const available = 7 - targetDay + (givenOnTarget ? 0 : 1)
+    slack = available - needed
+  }
+  return { count, target, met, slack }
+}
+
+/** Spec rules 3 and 6 for one food over the week window. */
+export function getWeeklyFoodCadence(
+  windowRows: DoseLogDay[],
+  food: WeeklyFood,
+  targetDate: string | null,
+  targetDay: number | null
+): WeeklyFoodCadence {
+  return cadenceFromDates(foodGiveDates(windowRows, food.name), food, targetDate, targetDay)
+}
+
+/** "Behind: 2 more needed, 1 day left" when slack is below 0, else null. */
+export function weeklyBehindLabel(c: WeeklyFoodCadence): string | null {
+  if (c.target === null || c.slack === null || c.slack >= 0) return null
+  const needed = Math.max(0, c.target - c.count)
+  const daysLeft = c.slack + needed
+  return `Behind: ${needed} more needed, ${daysLeft} ${daysLeft === 1 ? "day" : "days"} left`
+}
+
+export function getWeeklyFoodStatus(
+  windowRows: DoseLogDay[],
+  weeklyFoods: WeeklyFood[],
+  targetDate: string | null = null,
+  targetDay: number | null = null
+): WeeklyFoodStatus {
+  const givenDates = new Map<string, string[]>()
+  const perFood = new Map<string, WeeklyFoodCadence>()
+  for (const food of weeklyFoods) {
+    const dates = foodGiveDates(windowRows, food.name)
+    givenDates.set(food.name, dates)
+    perFood.set(food.name, cadenceFromDates(dates, food, targetDate, targetDay))
+  }
+  const targeted = [...perFood.values()].filter(c => c.target !== null)
+  const givenCount = targeted.filter(c => c.met).length
+  return {
+    givenDates,
+    perFood,
+    givenCount,
+    total: targeted.length,
+    allGiven: targeted.length > 0 && givenCount === targeted.length,
+  }
+}
+```
+
+- [ ] **Step 4: Callers.** `components/DailyView.tsx:189-190` becomes:
+
+```ts
+        const weekWindow = getWeekWindow(rows, view.date, targetWeek, cycleStartDate)
+        const targetDay = view.kind === "today" ? treatmentAnchor.day : (pastEntry?.day ?? null)
+        weeklyStatus = { kind: "ok", status: getWeeklyFoodStatus(weekWindow, schedule.weeklyFoods, view.date, targetDay) }
+```
+
+`components/DayEditor.tsx:124` becomes:
+
+```ts
+    weeklyStatus = { kind: "ok", status: getWeeklyFoodStatus(weekWindow, fallbackSchedule.weeklyFoods, entry.doseDate, entry.day) }
+```
+
+`lib/weeklyFoods.qa.test.ts` helpers pass the target date and a day: `todayStatus` gains a `day = 1` parameter and calls `getWeeklyFoodStatus(getWeekWindow(rows, today, anchorWeek, CYCLE), weeklyFoods, today, day)`; `editorStatus` calls `getWeeklyFoodStatus(..., weeklyFoods, entry.doseDate, entry.day)`.
+
+- [ ] **Step 5: Run.** `npx vitest run` and `npx tsc --noEmit`. Expected: all PASS, clean. The existing weekly-status tests keep passing because a food with no cadence has target 1.
+
+- [ ] **Step 6: Commit.** `git commit -am "feat(weekly): per-food count, target, met and slack with name-based give lookup"` (include the new test lines).
+
+---
 
 ### Task 13: Target-aware prompt rules
-- `weeklyFoodCheckAction`: confirm only when the count on other days is at least target; never for ad hoc.
-- `weeklyGroupCheckKeys` returns either write (keys, value) or confirm (keys, message) per spec rule 12.
-- Tests: spec Testing item 4.
+
+**Files:**
+- Modify: `lib/schedule.ts` (`weeklyFoodCheckAction`, `weeklyGroupCheckKeys`, new `WeeklyGroupAction`)
+- Modify: `components/WeeklyFoodsSection.tsx` (group call site only, so the build stays green; the rest is Task 14)
+- Test: `lib/schedule.test.ts` block "repeat-give prompt", `lib/weeklyFoods.qa.test.ts` QA 20
+
+**Interfaces:**
+- Consumes: `WeeklyFoodStatus.perFood` (Task 12).
+- Produces: `type WeeklyGroupAction = { kind: "write"; keys: string[]; value: boolean } | { kind: "confirm"; keys: string[]; message: string }`; `weeklyGroupCheckKeys(...)` returns it.
+
+- [ ] **Step 1: Update the tests.** In `lib/schedule.test.ts` "repeat-give prompt", every `weeklyGroupCheckKeys(...)` expectation gains `kind: "write"`, for example `.toEqual({ kind: "write", keys: ["morning-weekly-Flax"], value: true })`. Replace the test "group with every member given elsewhere and none today does nothing" with the confirmation test, and add the target cases:
+
+```ts
+  it("group with every member at target elsewhere and none today confirms with the weekday union", () => {
+    expect(weeklyGroupCheckKeys(["Sesame", "Flax"], {}, status({ Sesame: ["2026-09-08", "2026-09-06"], Flax: ["2026-09-08"] }), "2026-09-09"))
+      .toEqual({ kind: "confirm", keys: ["morning-weekly-Sesame", "morning-weekly-Flax"], message: "Already given Sun, Tue. Record another?" })
+  })
+
+  describe("with targets", () => {
+    const foods: WeeklyFood[] = [
+      { name: "Chia", dose: 1, unit: "tsp", prepNote: null, cadence: { kind: "minPerWeek", count: 3 } },
+      { name: "Pine Nut", dose: 20, unit: "nuts", prepNote: null },
+      { name: "Odd", dose: 1, unit: "tsp", prepNote: null, cadence: { kind: "adHoc" } },
+    ]
+    const st = (given: Record<string, string[]>) =>
+      getWeeklyFoodStatus(
+        Object.entries(given).flatMap(([name, ds]) => ds.map(d => wkRow(d, 1, { [`morning-weekly-${name}`]: true }))),
+        foods
+      )
+    it("target 3: second and third gives write silently", () => {
+      expect(weeklyFoodCheckAction("Chia", true, st({ Chia: ["2026-09-06"] }), "2026-09-09")).toEqual({ kind: "write" })
+      expect(weeklyFoodCheckAction("Chia", true, st({ Chia: ["2026-09-06", "2026-09-07"] }), "2026-09-09")).toEqual({ kind: "write" })
+    })
+    it("target 3: the fourth give confirms", () => {
+      expect(weeklyFoodCheckAction("Chia", true, st({ Chia: ["2026-09-06", "2026-09-07", "2026-09-08"] }), "2026-09-09"))
+        .toEqual({ kind: "confirm", message: "Already given Sun, Mon, Tue. Record another?" })
+    })
+    it("ad hoc never confirms", () => {
+      expect(weeklyFoodCheckAction("Odd", true, st({ Odd: ["2026-09-06", "2026-09-07"] }), "2026-09-09")).toEqual({ kind: "write" })
+    })
+    it("group: a member below target is recorded silently", () => {
+      expect(weeklyGroupCheckKeys(["Chia", "Pine Nut"], {}, st({ Chia: ["2026-09-06"], "Pine Nut": ["2026-09-06"] }), "2026-09-09"))
+        .toEqual({ kind: "write", keys: ["morning-weekly-Chia"], value: true })
+    })
+    it("group: an ad hoc member counts as below target (decision 10)", () => {
+      expect(weeklyGroupCheckKeys(["Odd", "Pine Nut"], {}, st({ Odd: ["2026-09-06"], "Pine Nut": ["2026-09-06"] }), "2026-09-09"))
+        .toEqual({ kind: "write", keys: ["morning-weekly-Odd"], value: true })
+    })
+    it("group: every member at target confirms", () => {
+      const s = st({ Chia: ["2026-09-06", "2026-09-07", "2026-09-08"], "Pine Nut": ["2026-09-06"] })
+      expect(weeklyGroupCheckKeys(["Chia", "Pine Nut"], {}, s, "2026-09-09"))
+        .toEqual({ kind: "confirm", keys: ["morning-weekly-Chia", "morning-weekly-Pine Nut"], message: "Already given Sun, Mon, Tue. Record another?" })
+    })
+  })
+```
+
+In `lib/weeklyFoods.qa.test.ts` QA 20, each `weeklyGroupCheckKeys` expectation gains `kind: "write"`.
+
+- [ ] **Step 2: Run to verify they fail.** `npx vitest run`. Expected: FAIL on the new and changed cases.
+
+- [ ] **Step 3: Implement** in `lib/schedule.ts`, replacing both functions and their doc comments:
+
+```ts
+/**
+ * Spec rule 7: adding a give asks first only when the food's gives on other
+ * days already reach its target. Below target, any uncheck, a food with no
+ * target, and a week that failed to load (status null) write straight through.
+ */
+export function weeklyFoodCheckAction(
+  foodName: string,
+  value: boolean,
+  status: WeeklyFoodStatus | null,
+  targetDate: string | null
+): WeeklyCheckAction {
+  if (!value || !status) return { kind: "write" }
+  const target = status.perFood.get(foodName)?.target ?? null
+  if (target === null) return { kind: "write" }
+  const others = (status.givenDates.get(foodName) ?? []).filter(d => d !== targetDate)
+  if (others.length < target) return { kind: "write" }
+  return { kind: "confirm", message: `Already given ${formatWeekdays(others)}. Record another?` }
+}
+
+export type WeeklyGroupAction =
+  | { kind: "write"; keys: string[]; value: boolean }
+  | { kind: "confirm"; keys: string[]; message: string }
+
+/**
+ * Spec rule 12: a weekly group tap records today's give for members below
+ * target (no target counts as below); with none, removes today's gives;
+ * otherwise every member is at target elsewhere and none is checked today,
+ * so it confirms with the union of their weekdays.
+ */
+export function weeklyGroupCheckKeys(
+  foodNames: string[],
+  checkedFoods: Record<string, boolean>,
+  status: WeeklyFoodStatus | null,
+  targetDate: string | null
+): WeeklyGroupAction {
+  const key = (name: string) => `morning-weekly-${name}`
+  const others = (name: string) => (status?.givenDates.get(name) ?? []).filter(d => d !== targetDate)
+  const belowTarget = (name: string) => {
+    const target = status?.perFood.get(name)?.target ?? null
+    return !status || target === null || others(name).length < target
+  }
+  const toRecord = foodNames.filter(n => !checkedFoods[key(n)] && belowTarget(n))
+  if (toRecord.length > 0) return { kind: "write", keys: toRecord.map(key), value: true }
+  const checkedToday = foodNames.filter(n => checkedFoods[key(n)])
+  if (checkedToday.length > 0) return { kind: "write", keys: checkedToday.map(key), value: false }
+  if (foodNames.length === 0) return { kind: "write", keys: [], value: true }
+  const days = formatWeekdays([...new Set(foodNames.flatMap(others))].sort())
+  return { kind: "confirm", keys: foodNames.map(key), message: `Already given ${days}. Record another?` }
+}
+```
+
+In `components/WeeklyFoodsSection.tsx`, the pending state becomes `{ keys: string[]; message: string }`, `checkFood` sets `setPending({ keys: [key], message: action.message })`, the group handler becomes:
+
+```tsx
+                  onGroupToggle={() => {
+                    const action = weeklyGroupCheckKeys(names, checkedFoods, s, targetDate)
+                    if (action.kind === "confirm") setPending({ keys: action.keys, message: action.message })
+                    else action.keys.forEach(k => onCheck(k, action.value))
+                  }}
+```
+
+and Record runs `pending.keys.forEach(k => onCheck(k, true))`.
+
+- [ ] **Step 4: Run.** `npx vitest run`, `npx tsc --noEmit`. Expected: PASS, clean.
+
+- [ ] **Step 5: Commit.** `git commit -am "feat(weekly): repeat-give prompt and group confirmation compare against each food's target"`
+
+---
 
 ### Task 14: UI for targets
-- `components/WeeklyFoodsSection.tsx`: header "N of M done" or "No weekly targets"; per-row counter for targets above 1; tint at target; behind marker on Today only; pending confirmation holds a list of keys.
-- `components/FoodItem.tsx` and `components/FoodGroupRow.tsx`: optional counter and behind-marker text props.
-- Grayscale check of the marker and tint before handing to QA.
+
+**Files:**
+- Create: `components/ui/BehindMarker.tsx`
+- Modify: `components/FoodItem.tsx`, `components/FoodGroupRow.tsx`, `components/WeeklyFoodsSection.tsx`, `components/DailyView.tsx` (one prop), `components/DayEditor.tsx` (one prop)
+
+**Interfaces:**
+- Consumes: `WeeklyFoodStatus.perFood`, `weeklyBehindLabel` (Task 12), `WeeklyGroupAction` (Task 13).
+- Produces: `FoodItem` props `given?: boolean`, `counter?: string`, `behind?: string`; `FoodGroupRow` prop `behind?: string`; `WeeklyFoodsSection` prop `showBehind: boolean`.
+
+- [ ] **Step 1: Create `components/ui/BehindMarker.tsx`:**
+
+```tsx
+// Decision 14: the only dark-filled element on a weekly row, so it reads by
+// brightness in grayscale. The text label carries the meaning; the icon is decoration.
+export default function BehindMarker({ text }: { text: string }) {
+  return (
+    <p
+      className="inline-flex items-center gap-1 font-semibold"
+      style={{
+        fontSize: 11,
+        marginTop: 4,
+        padding: "2px 8px",
+        borderRadius: 999,
+        background: "var(--color-text-primary)",
+        color: "#fff",
+      }}
+    >
+      <svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true">
+        <path d="M6 1L11.5 11H0.5L6 1Z" fill="#fff" />
+        <rect x="5.35" y="4.3" width="1.3" height="3.6" fill="var(--color-text-primary)" />
+        <rect x="5.35" y="8.6" width="1.3" height="1.3" fill="var(--color-text-primary)" />
+      </svg>
+      {text}
+    </p>
+  )
+}
+```
+
+- [ ] **Step 2: `components/FoodItem.tsx`.** Add to the props interface:
+
+```ts
+  /** Tint for "at target this week". Defaults to having a givenTag. */
+  given?: boolean
+  /** "2 of 3 this week" or "2 this week". */
+  counter?: string
+  /** Behind-marker text. Today tab only. */
+  behind?: string
+```
+
+Destructure `given, counter, behind`; `FoodCard` gets `given={given ?? !!givenTag}`. Replace the `givenTag` paragraph with:
+
+```tsx
+          {(givenTag || counter) && (
+            <p style={{ fontSize: 11, fontWeight: 600, color: "var(--color-primary-mid)", marginTop: 2 }}>
+              {givenTag ? `✓ ${givenTag}` : ""}
+              {givenTag && counter ? " · " : ""}
+              {counter ?? ""}
+            </p>
+          )}
+          {behind && <BehindMarker text={behind} />}
+```
+
+and `import BehindMarker from "./ui/BehindMarker"`.
+
+- [ ] **Step 3: `components/FoodGroupRow.tsx`.** Add `behind?: string` to the props ("Behind-marker text for the group. Today tab only."), destructure it, and render `{behind && <BehindMarker text={behind} />}` right after the `givenTag` paragraph. Import `BehindMarker`.
+
+- [ ] **Step 4: `components/WeeklyFoodsSection.tsx`.** Add the prop `showBehind: boolean` ("Behind markers show on the Today tab only, decision 9."). Import `weeklyBehindLabel`. Inside the component, after `const done = !!s?.allGiven`:
+
+```tsx
+  const perFood = (name: string) => s?.perFood.get(name)
+
+  // Spec rule 5: target 1 keeps the old look; above 1 adds "2 of 3"; ad hoc shows the count only.
+  function counterText(name: string): string | undefined {
+    const c = perFood(name)
+    if (!c) return undefined
+    if (c.target === null) return `${c.count} this week`
+    return c.target > 1 ? `${c.count} of ${c.target} this week` : undefined
+  }
+
+  function behindText(name: string): string | undefined {
+    const c = perFood(name)
+    return showBehind && c ? (weeklyBehindLabel(c) ?? undefined) : undefined
+  }
+```
+
+The badge text becomes `{s.total === 0 ? "No weekly targets" : `${s.givenCount} of ${s.total} done`}`. In the group branch:
+
+```tsx
+              const targeted = names.filter(n => perFood(n)?.target != null)
+              const behindParts = names.flatMap(n => {
+                const label = behindText(n)
+                return label ? [`${n} ${label.slice("Behind: ".length)}`] : []
+              })
+```
+
+and `FoodGroupRow` gets `given={targeted.length > 0 && targeted.every(n => perFood(n)!.met)}` and `behind={behindParts.length > 0 ? `Behind: ${behindParts.join("; ")}` : undefined}`. The single-food `FoodItem` gets `given={!!perFood(item.food.name)?.met}`, `counter={counterText(item.food.name)}`, `behind={behindText(item.food.name)}`.
+
+- [ ] **Step 5: Callers.** `components/DailyView.tsx`: `<WeeklyFoodsSection ... showBehind={view.kind === "today"} />`. `components/DayEditor.tsx`: `showBehind={false}`.
+
+- [ ] **Step 6: Verify.** `npx tsc --noEmit`, `npx vitest run`, `npm run build`. Then the grayscale check: run `npm run dev`, sign in as the test family, open Today with a 3 / week food behind and a food at target, take a screenshot, convert to grayscale (`sips -s format png --matchTo '/System/Library/ColorSync/Profiles/Generic Gray Profile.icc' in.png --out gray.png`), and confirm the pill, the tint and the plain row are three distinct brightness levels. If no signed-in session is available locally, record that the grayscale check moves to Project Owner on-device QA.
+
+- [ ] **Step 7: Commit.** `git commit -am "feat(weekly): target counters, done tint at target, behind marker on Today, N of M done header"` (plus the new file).
+
+---
 
 ### Task 15: Parser, Edit Foods, review screens
-- `app/api/parse-schedule/route.ts`: prompt asks for `cadenceText`; non-daily, non-treatment, non-range, non-med sections go to `weeklyFoods`; medication examples no longer name drugs; `applyCadence` runs before the response.
-- `app/edit-foods/page.tsx`: "Times per week" field per weekly food; review flag with the header and "Looks right".
-- `components/ScheduleReview.tsx`, `components/NewCycleReview.tsx`: read-only cadence text and flag.
+
+**Files:**
+- Modify: `app/api/parse-schedule/route.ts` (schema, rules, `applyCadence`)
+- Modify: `app/edit-foods/page.tsx` (Times per week field, review flag)
+- Modify: `components/ScheduleReview.tsx`, `components/NewCycleReview.tsx` (read-only cadence and flag)
+
+**Interfaces:**
+- Consumes: `applyCadence`, `weeklyTarget`, `setWeeklyTarget`, `confirmCadence`, `cadenceLabel`, `cadenceReviewText` (Task 11).
+
+- [ ] **Step 1: Parser prompt.** In `SYSTEM_PROMPT`, the `weeklyFoods` schema line becomes:
+
+```
+    { "name": "string", "dose": number, "unit": "string", "prepNote": "string or null", "cadenceText": "string" }
+```
+
+The `weeklyFoods` rule becomes:
+
+```
+- weeklyFoods: maintenance foods that are NOT given every day and whose section gives a single number of times per week or specific days, for example sections headed "Weekly", "3 / Week", "2x per week", "Up to 2 / week" or "Days 1, 4". Set cadenceText to that section's header exactly as written (e.g. "Weekly", "3 / Week"). Any food from a section that is not daily, not a treatment escalation, not a frequency range and not a medication also goes here, with cadenceText set to its section header as written, or "" if there is none. Never drop such a food and never put it in maintenanceFoods.
+```
+
+The `recommendedFoods` rule becomes:
+
+```
+- recommendedFoods: foods recommended at a frequency RANGE per week (e.g. "3-5x/week", "2-3 times weekly"). Set frequencyPerWeek to that range exactly as stated (e.g. "3-5"). A single number per week (e.g. "3 / Week") is a weeklyFoods section, not a recommendedFoods range.
+```
+
+The `medications` rule becomes:
+
+```
+- medications: daily medications (for example an antihistamine or an inhaled steroid), not food, not scenario kit / emergency medications. Use each medication's name exactly as written in the notes. Set frequency to how often it's given (e.g. "once daily", "twice daily").
+```
+
+In `POST`, after the `isValidSchedule` check: `return NextResponse.json({ schedule: applyCadence(parsed) }, { headers: cors })`, with `import { applyCadence } from "@/lib/cadence"`.
+
+- [ ] **Step 2: Edit Foods.** In `app/edit-foods/page.tsx` add:
+
+```tsx
+function TimesPerWeekField({ name, value, onChange }: { name: string; value: number | null; onChange: (v: number | null) => void }) {
+  return (
+    <input
+      type="number"
+      inputMode="numeric"
+      min={1}
+      max={7}
+      aria-label={`Times per week for ${name}`}
+      placeholder="Any"
+      value={value ?? ""}
+      onChange={e => {
+        const raw = e.target.value.trim()
+        if (raw === "") return onChange(null)
+        const n = Number(raw)
+        if (Number.isInteger(n) && n >= 1 && n <= 7) onChange(n)
+      }}
+      className="text-sm bg-transparent outline-none border-none text-right w-16"
+      style={{ color: "var(--color-text-secondary)" }}
+    />
+  )
+}
+```
+
+Add `replaceWeekly(index: number, food: WeeklyFood)` (sets `weeklyFoods[index] = food`). In the Weekly foods card, after each food's dose row and before its divider:
+
+```tsx
+                <div className="flex items-center justify-between px-4 pb-3">
+                  <span className="text-xs" style={{ color: "var(--color-text-secondary)" }}>Times per week</span>
+                  <TimesPerWeekField name={food.name} value={weeklyTarget(food)} onChange={v => replaceWeekly(i, setWeeklyTarget(food, v))} />
+                </div>
+                {cadenceReviewText(food) && (
+                  <div className="flex items-center justify-between gap-2 px-4 pb-3">
+                    <span className="text-xs font-semibold" style={{ color: "var(--color-text-primary)" }}>⚠ {cadenceReviewText(food)}</span>
+                    <button
+                      type="button"
+                      onClick={() => replaceWeekly(i, confirmCadence(food))}
+                      className="text-xs font-semibold min-h-[44px] px-2 flex-shrink-0"
+                      style={{ color: "var(--color-primary-mid)" }}
+                    >
+                      Looks right
+                    </button>
+                  </div>
+                )}
+```
+
+Imports: `weeklyTarget, setWeeklyTarget, confirmCadence, cadenceReviewText` from `@/lib/cadence`.
+
+- [ ] **Step 3: Review screens.** In `components/ScheduleReview.tsx`, wrap each weekly `FoodReviewRow` in a `<div key={i}>` and add below it:
+
+```tsx
+              <p className="text-xs text-gray-600 -mt-1 mb-2">Times per week: {cadenceLabel(food)}</p>
+              {cadenceReviewText(food) && (
+                <p className="text-xs font-semibold mb-2" style={{ color: "var(--color-text-primary)" }}>⚠ {cadenceReviewText(food)}. You can fix it in Edit foods after saving.</p>
+              )}
+```
+
+In `components/NewCycleReview.tsx`, the weekly food's meta line becomes `{food.dose} {food.unit}{food.prepNote ? ` · ${food.prepNote}` : ""} · {cadenceLabel(food)}`, followed by the same review paragraph. Imports from `@/lib/cadence`.
+
+- [ ] **Step 4: Verify.** `npx tsc --noEmit`, `npx vitest run`, `npm run build`.
+
+- [ ] **Step 5: Commit.** `git commit -am "feat(parser): weekly section headers become cadence; Times per week and review flag in Edit Foods"`
+
+---
 
 ### Task 16: Ramp gate and hard rules
-- `lib/schedule.ts`: `countsTowardRampDay`; `app/daily/page.tsx:240` uses it.
-- Tests: spec Testing items 5 and 6, added to the "advancement and buffer key only on treatment foods" block.
+
+**Files:**
+- Modify: `lib/schedule.ts` (new `countsTowardRampDay`)
+- Modify: `app/daily/page.tsx:240`
+- Test: `lib/schedule.test.ts` block "advancement and buffer key only on treatment foods"
+
+**Interfaces:** Produces `countsTowardRampDay(checkedFoods: Record<string, boolean>): boolean`.
+
+- [ ] **Step 1: Write the failing tests**, inside the "advancement and buffer key only on treatment foods" block (add `countsTowardRampDay` to the import):
+
+```ts
+  it("the ramp day counter ignores weekly-only days; every other key still counts (L3)", () => {
+    expect(countsTowardRampDay({ "morning-weekly-Sesame": true })).toBe(false)
+    expect(countsTowardRampDay({ "morning-weekly-Sesame": true, "morning-weekly-Flax": false })).toBe(false)
+    expect(countsTowardRampDay({ "morning-Milk": true })).toBe(true)
+    expect(countsTowardRampDay({ "morning-med-Cetirizine": true })).toBe(true)
+    expect(countsTowardRampDay({ "evening-Walnut": true })).toBe(true)
+    expect(countsTowardRampDay({})).toBe(false)
+    expect(countsTowardRampDay({ "evening-Walnut": false })).toBe(false)
+  })
+
+  it("a 3 / week food that is behind does not stop a fully given treatment day from advancing", () => {
+    const three = { ...sched, weeklyFoods: [{ name: "Sesame", dose: 1, unit: "tsp", prepNote: null, cadence: { kind: "minPerWeek" as const, count: 3 } }] }
+    const c = getWeeklyFoodCadence([], three.weeklyFoods[0], "2026-09-07", 7)
+    expect(c.slack).toBeLessThan(0)
+    const after = recomputeFoodProgressFromHistory(three, [day({ "evening-Walnut": true, "evening-Peanut": true })], start(), new Set())
+    expect(getGlobalPosition(after)).toEqual({ week: 1, day: 2 })
+  })
+
+  it("a cadence on a weekly food changes neither position nor buffer", () => {
+    const three = { ...sched, weeklyFoods: [{ name: "Sesame", dose: 1, unit: "tsp", prepNote: null, cadence: { kind: "minPerWeek" as const, count: 3 } }] }
+    const rows = [day({ ...nonTreatment, "evening-Walnut": true, "evening-Peanut": true })]
+    const plain = recomputeFoodProgressFromHistory(sched, rows, start(), new Set())
+    const withCadence = recomputeFoodProgressFromHistory(three, rows, start(), new Set())
+    expect(getGlobalPosition(withCadence)).toEqual(getGlobalPosition(plain))
+    expect(buffer(withCadence)).toEqual(buffer(plain))
+  })
+```
+
+- [ ] **Step 2: Run to verify it fails.** `npx vitest run lib/schedule.test.ts`. Expected: FAIL, `countsTowardRampDay` is not exported.
+
+- [ ] **Step 3: Implement** in `lib/schedule.ts`, next to `finalizeDayRamp`:
+
+```ts
+/**
+ * Decision 11 (L3): a day counts toward the reaction-ramp day counter when
+ * anything other than a weekly-section food was checked. Weekly gives alone
+ * never move the ramp.
+ */
+export function countsTowardRampDay(checkedFoods: Record<string, boolean>): boolean {
+  return Object.entries(checkedFoods).some(([key, val]) => val && !key.startsWith("morning-weekly-"))
+}
+```
+
+`app/daily/page.tsx:240` becomes `if (ramp && countsTowardRampDay(entry.checkedFoods)) {`, with `countsTowardRampDay` added to its `@/lib/schedule` import. Update the comment above it: "Weekly-section gives alone do not count (decision 11)."
+
+- [ ] **Step 4: Run.** `npx vitest run`, `npx tsc --noEmit`. Expected: PASS, clean.
+
+- [ ] **Step 5: Commit.** `git commit -am "fix(ramp): weekly-only days do not advance the ramp day counter; hard-rule tests for targets"`
+
+---
 
 ### Task 17: Verification
-- `npx vitest run`, `npx tsc --noEmit`, `npm run build`.
-- QA scenario tests for spec QA items 1 to 4 in `lib/weeklyFoods.qa.test.ts`.
-- Parse the confirmed 11/16 notes through the local route (no database writes) and report the five checks.
-- Reviewer gate, then QA. On-device items to Project Owner UI sign-off.
-- Update BRIEF.md Current Status and commit.
+
+- [ ] **Step 1: QA scenario tests** appended to `lib/weeklyFoods.qa.test.ts` for spec QA items 1 to 4:
+
+```ts
+// Slice 1 QA 1–4: per-food targets.
+describe("Slice 1 QA", () => {
+  const foods: WeeklyFood[] = [
+    { name: "Pumpkin Seed", dose: 0.25, unit: "tsp", prepNote: "Crush before serving", cadence: { kind: "minPerWeek", count: 3 } },
+    { name: "Pine Nut", dose: 20, unit: "nuts", prepNote: null, cadence: { kind: "minPerWeek", count: 1 } },
+  ]
+  const P = K("Pumpkin Seed")
+  const st = (rows: DoseLogDay[], today: string, day: number, live: Record<string, boolean>) => {
+    const all = [...rows.filter(r => r.doseDate !== today), row(today, 1, live, false, day)]
+    return getWeeklyFoodStatus(getWeekWindow(all, today, 1, CYCLE), foods, today, day)
+  }
+  const tap3 = (s: WeeklyFoodStatus, date: string) => weeklyFoodCheckAction("Pumpkin Seed", true, s, date)
+
+  it("QA 1: 1, 2 and 3 of 3 with no prompt, and the fourth tap prompts", () => {
+    const days = ["2026-09-06", "2026-09-07", "2026-09-08"]
+    const saved: DoseLogDay[] = []
+    days.forEach((d, i) => {
+      const s = st(saved, d, i + 1, {})
+      expect(tap3(s, d)).toEqual({ kind: "write" })
+      saved.push(row(d, 1, { [P]: true }, false, i + 1))
+      expect(st(saved, d, i + 1, { [P]: true }).perFood.get("Pumpkin Seed")?.count).toBe(i + 1)
+    })
+    const s = st(saved, "2026-09-09", 4, {})
+    expect(s.perFood.get("Pumpkin Seed")?.met).toBe(true)
+    expect(tap3(s, "2026-09-09")).toEqual({ kind: "confirm", message: "Already given Sun, Mon, Tue. Record another?" })
+  })
+
+  it("QA 2: behind on day 6 with one give, not before", () => {
+    const saved = [row("2026-09-06", 1, { [P]: true }, false, 1)]
+    expect(weeklyBehindLabel(st(saved, "2026-09-10", 5, {}).perFood.get("Pumpkin Seed")!)).toBeNull()
+    expect(weeklyBehindLabel(st(saved, "2026-09-12", 7, {}).perFood.get("Pumpkin Seed")!)).toBe("Behind: 2 more needed, 1 day left")
+  })
+
+  it("QA 3: header counts foods at target out of foods with a target", () => {
+    const saved = [row("2026-09-06", 1, { [K("Pine Nut")]: true }, false, 1)]
+    const s = st(saved, "2026-09-07", 2, {})
+    expect([s.givenCount, s.total]).toEqual([1, 2])
+  })
+
+  it("QA 4: group at target confirms with the weekday union; Record writes all; Cancel writes nothing", () => {
+    const saved = [
+      row("2026-09-06", 1, { [P]: true, [K("Pine Nut")]: true }, false, 1),
+      row("2026-09-07", 1, { [P]: true }, false, 2),
+      row("2026-09-08", 1, { [P]: true }, false, 3),
+    ]
+    const s = st(saved, "2026-09-09", 4, {})
+    const action = weeklyGroupCheckKeys(["Pumpkin Seed", "Pine Nut"], {}, s, "2026-09-09")
+    expect(action).toEqual({ kind: "confirm", keys: [P, K("Pine Nut")], message: "Already given Sun, Mon, Tue. Record another?" })
+    const record = Object.fromEntries(action.keys.map(k => [k, true]))
+    expect(st(saved, "2026-09-09", 4, record).perFood.get("Pine Nut")?.count).toBe(2)
+    expect(st(saved, "2026-09-09", 4, {}).perFood.get("Pine Nut")?.count).toBe(1)
+  })
+})
+```
+
+(Import `weeklyBehindLabel` in that file.)
+
+- [ ] **Step 2: Full run.** `npx vitest run`, `npx tsc --noEmit`, `npm run build`. All must pass.
+
+- [ ] **Step 3: Commit.** `git commit -am "test(qa): Slice 1 target scenarios"`
+
+- [ ] **Step 4: Reviewer gate** (fresh subagent): checks the diff against criteria 1 to 22, the spec and this plan. Findings route back to Dev.
+
+- [ ] **Step 5: QA gate** (fresh subagent): every permutation in the spec's Testing section has a passing test; reports anything only checkable on device.
+
+- [ ] **Step 6: Real parse (Project Owner authorization 2026-11-19).** Open only `~/Documents/Family/TIP - Joshy/Visit 11 - 2026.11 TIP Notes.pdf`, read-only. Extract only the sections Recommended Foods, Food Dosing Strategy, Maintenance, Treatment Foods and Next visit. Leave out the header, demographics, the medication table, and anything with names, date of birth, address, phone or ids. If the notes do not split cleanly into those sections, stop and report. Print the exact text to be sent. Then run it through the route's own prompt and `applyCadence` locally with the local `ANTHROPIC_API_KEY`, writing nothing to the database. Report (a) to (e). Because the medication table is not sent, check (e) can only confirm that no medication is invented and that no drug name from the prompt appears; Symbicort itself cannot be confirmed by this parse. This is a stop for the Project Owner.
+
+- [ ] **Step 7: BRIEF.md.** Replace Current Status, record decisions 12 to 14 and test counts, commit. Hand to Project Owner for on-device QA and UI sign-off. No push of main or the feature branch.
