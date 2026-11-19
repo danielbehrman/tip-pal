@@ -6,11 +6,27 @@ export interface MaintenanceFood {
   prepNote: string | null
 }
 
+/**
+ * How often a food is due per cycle week. Standalone so treatment or daily
+ * foods can reuse it later; in Slice 1 only WeeklyFood carries it.
+ */
+export type Cadence =
+  | { kind: "minPerWeek"; count: number }
+  | { kind: "maxPerWeek"; count: number }
+  | { kind: "cycleDays"; days: number[] }
+  | { kind: "adHoc" }
+
 export interface WeeklyFood {
   name: string
   dose: number
   unit: string
   prepNote: string | null
+  /** Missing means min per week 1, so schedules saved before Slice 1 keep working. */
+  cadence?: Cadence
+  /** The plan-of-care section header as written, e.g. "3 / Week". */
+  cadenceText?: string
+  /** The header was not recognized. Edit Foods asks the family to check it. */
+  cadenceNeedsReview?: boolean
 }
 
 export interface TreatmentWeek {
