@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { FoodGroup, WeeklyFood } from "@/lib/types"
-import { WeeklyFoodStatus, formatGivenTag, weeklyFoodCheckAction, weeklyGroupCheckKeys } from "@/lib/schedule"
+import { WeeklyFoodStatus, formatGivenTag, weeklyBehindLabel, weeklyFoodCheckAction, weeklyGroupCheckKeys } from "@/lib/schedule"
 import { buildWeeklyItems } from "@/lib/morningItems"
 import FoodItem from "./FoodItem"
 import FoodGroupRow from "./FoodGroupRow"
@@ -22,6 +22,8 @@ interface WeeklyFoodsSectionProps {
   targetDate: string | null
   status: WeeklySectionStatus
   disabled: boolean
+  /** Behind markers show on the Today tab only (decision 9). */
+  showBehind: boolean
   onCheck: (key: string, val: boolean) => void
 }
 
@@ -32,6 +34,7 @@ export default function WeeklyFoodsSection({
   targetDate,
   status,
   disabled,
+  showBehind,
   onCheck,
 }: WeeklyFoodsSectionProps) {
   const [expanded, setExpanded] = useState(false)
@@ -41,6 +44,20 @@ export default function WeeklyFoodsSection({
   const items = buildWeeklyItems(weeklyFoods, foodGroups)
   const s = status.kind === "ok" ? status.status : null
   const done = !!s?.allGiven
+  const perFood = (name: string) => s?.perFood.get(name)
+
+  // Spec rule 5: target 1 keeps the old look; above 1 adds "2 of 3"; ad hoc shows the count only.
+  function counterText(name: string): string | undefined {
+    const c = perFood(name)
+    if (!c) return undefined
+    if (c.target === null) return `${c.count} this week`
+    return c.target > 1 ? `${c.count} of ${c.target} this week` : undefined
+  }
+
+  function behindText(name: string): string | undefined {
+    const c = perFood(name)
+    return showBehind && c ? (weeklyBehindLabel(c) ?? undefined) : undefined
+  }
 
   function givenElsewhere(name: string): string[] {
     return (s?.givenDates.get(name) ?? []).filter(d => d !== targetDate)
@@ -82,7 +99,7 @@ export default function WeeklyFoodsSection({
                 color: done ? "#fff" : "var(--color-primary-mid)",
               }}
             >
-              {s.givenCount} of {s.total} this week{done ? " · Done" : ""}
+              {s.total === 0 ? "No weekly targets" : `${s.givenCount} of ${s.total} done`}
             </span>
           )}
           {status.kind === "error" && (
@@ -106,6 +123,12 @@ export default function WeeklyFoodsSection({
             if (item.type === "group") {
               const names = item.foods.map(({ food }) => food.name)
               const dates = [...new Set(names.flatMap(givenElsewhere))].sort()
+              // Decision 13: tinted when every member with a target has met it; one marker names each behind member.
+              const targeted = names.filter(n => perFood(n)?.target != null)
+              const behindParts = names.flatMap(n => {
+                const label = behindText(n)
+                return label ? [`${n} ${label.slice("Behind: ".length)}`] : []
+              })
               return (
                 <FoodGroupRow
                   key={`weekly-group-${item.group.id}`}
@@ -120,7 +143,8 @@ export default function WeeklyFoodsSection({
                     else action.keys.forEach(k => onCheck(k, action.value))
                   }}
                   givenTag={formatGivenTag(dates, targetDate) ?? undefined}
-                  given={names.every(n => givenElsewhere(n).length > 0)}
+                  given={targeted.length > 0 && targeted.every(n => perFood(n)!.met)}
+                  behind={behindParts.length > 0 ? `Behind: ${behindParts.join("; ")}` : undefined}
                 />
               )
             }
@@ -139,6 +163,9 @@ export default function WeeklyFoodsSection({
                 disabled={disabled}
                 onChange={val => checkFood(key, val)}
                 givenTag={formatGivenTag(givenElsewhere(item.food.name), targetDate) ?? undefined}
+                given={!!perFood(item.food.name)?.met}
+                counter={counterText(item.food.name)}
+                behind={behindText(item.food.name)}
               />
             )
           })}

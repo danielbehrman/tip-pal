@@ -3,6 +3,7 @@
 import FoodCard from "./ui/FoodCard"
 import CheckCircle from "./ui/CheckCircle"
 import Badge from "./ui/Badge"
+import BehindMarker from "./ui/BehindMarker"
 
 interface FoodItemProps {
   name: string
@@ -20,6 +21,12 @@ interface FoodItemProps {
   lockedHint?: string
   infoNote?: string
   givenTag?: string
+  /** Tint for "at target this week". Defaults to having a givenTag. */
+  given?: boolean
+  /** "2 of 3 this week" or "2 this week". */
+  counter?: string
+  /** Behind-marker text. Today tab only. */
+  behind?: string
 }
 
 export default function FoodItem({
@@ -38,9 +45,12 @@ export default function FoodItem({
   lockedHint,
   infoNote,
   givenTag,
+  given,
+  counter,
+  behind,
 }: FoodItemProps) {
   return (
-    <FoodCard checked={checked} session={session} given={!!givenTag}>
+    <FoodCard checked={checked} session={session} given={given ?? !!givenTag}>
       <div className="flex items-center gap-3">
         <CheckCircle
           checked={checked}
@@ -80,11 +90,14 @@ export default function FoodItem({
             {dose} {unit}
             {prepNote ? ` · ${prepNote}` : ""}
           </p>
-          {givenTag && (
+          {(givenTag || counter) && (
             <p style={{ fontSize: 11, fontWeight: 600, color: "var(--color-primary-mid)", marginTop: 2 }}>
-              ✓ {givenTag}
+              {givenTag ? `✓ ${givenTag}` : ""}
+              {givenTag && counter ? " · " : ""}
+              {counter ?? ""}
             </p>
           )}
+          {behind && <BehindMarker text={behind} />}
           {lockedHint && (
             <p style={{ fontSize: 11, color: "var(--color-primary-mid)", marginTop: 2 }}>
               {lockedHint}

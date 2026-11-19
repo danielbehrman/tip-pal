@@ -381,6 +381,7 @@ export default function DayEditor({ entry, fallbackSchedule, onClose, onSaved, f
               targetDate={entry.doseDate}
               status={weeklyStatus}
               disabled={!editing}
+              showBehind={false}
               onCheck={toggle}
             />
           </div>

@@ -4,6 +4,7 @@ import { useState } from "react"
 import { FoodGroup, MaintenanceFood, WeeklyFood, RampDoseOverride } from "@/lib/types"
 import FoodCard from "./ui/FoodCard"
 import CheckCircle from "./ui/CheckCircle"
+import BehindMarker from "./ui/BehindMarker"
 
 interface FoodGroupRowProps {
   group: FoodGroup
@@ -18,6 +19,8 @@ interface FoodGroupRowProps {
   given?: boolean
   /** Replaces the default all-or-nothing group toggle (weekly groups, spec rule 10). */
   onGroupToggle?: () => void
+  /** Behind-marker text for the group. Today tab only. */
+  behind?: string
 }
 
 export default function FoodGroupRow({
@@ -30,6 +33,7 @@ export default function FoodGroupRow({
   givenTag,
   given = false,
   onGroupToggle,
+  behind,
 }: FoodGroupRowProps) {
   const [expanded, setExpanded] = useState(false)
 
@@ -81,6 +85,7 @@ export default function FoodGroupRow({
                 ✓ {givenTag}
               </p>
             )}
+            {behind && <BehindMarker text={behind} />}
           </div>
           {/* Chevron — independent from checkbox */}
           <button

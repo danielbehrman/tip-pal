@@ -492,6 +492,7 @@ export default function DailyView({
                     targetDate={view.kind === "upcoming" ? null : view.date}
                     status={weeklyStatus}
                     disabled={isFutureDay || isPastDay}
+                    showBehind={view.kind === "today"}
                     onCheck={handleCheck}
                   />
                 }
