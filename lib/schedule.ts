@@ -1,4 +1,5 @@
 import { ParsedSchedule, TreatmentFood, TreatmentWeek, FoodProgress, RecommendedFood, RampStep, RampTreatmentFood, RampMaintenanceFood, ReactionRamp, RampDoseOverride, DoseLogDay, PreviousRamp, WeeklyFood } from "./types"
+import { weeklyTarget } from "./cadence"
 
 export const MS_PER_DAY = 1000 * 60 * 60 * 24
 
@@ -530,15 +531,6 @@ export function classifyDoseLogDay(entry: DoseLogDay, fallbackSchedule: ParsedSc
   return allMaintenanceChecked && allMedsChecked ? "complete" : "treatment-complete"
 }
 
-export interface WeeklyFoodStatus {
-  /** Weekly food name → ascending dose_dates in the window with a give. */
-  givenDates: Map<string, string[]>
-  givenCount: number
-  total: number
-  /** Every schedule weekly food has ≥1 give. False for an empty list. */
-  allGiven: boolean
-}
-
 function hasWeeklyGive(row: DoseLogDay): boolean {
   return Object.entries(row.checkedFoods).some(([key, val]) => val && key.startsWith("morning-weekly-"))
 }
@@ -579,18 +571,95 @@ export function getWeekWindow(
   return sorted.slice(lo, hi)
 }
 
-export function getWeeklyFoodStatus(windowRows: DoseLogDay[], weeklyFoods: WeeklyFood[]): WeeklyFoodStatus {
-  const givenDates = new Map<string, string[]>()
-  for (const food of weeklyFoods) {
-    const key = `morning-weekly-${food.name}`
-    givenDates.set(food.name, windowRows.filter(r => r.checkedFoods[key]).map(r => r.doseDate).sort())
+export interface WeeklyFoodCadence {
+  /** Days in the week window with a give. */
+  count: number
+  /** Min gives per week, or null for a food with no target (ad hoc). */
+  target: number | null
+  met: boolean
+  /** Days still available minus gives still needed. Null without a target or target day. */
+  slack: number | null
+}
+
+export interface WeeklyFoodStatus {
+  /** Weekly food name → ascending dose_dates in the window with a give. */
+  givenDates: Map<string, string[]>
+  perFood: Map<string, WeeklyFoodCadence>
+  /** Foods that have met their target. */
+  givenCount: number
+  /** Foods that have a target. */
+  total: number
+  /** Every food with a target has met it. False when no food has one. */
+  allGiven: boolean
+}
+
+// Decision 8: a give is any food key for this name, whatever its prefix.
+// Medication keys never count (stripFoodKeyPrefix drops them). A day counts once.
+function foodGiveDates(windowRows: DoseLogDay[], name: string): string[] {
+  const want = name.trim().toLowerCase()
+  const dates = new Set<string>()
+  for (const row of windowRows) {
+    const given = Object.entries(row.checkedFoods).some(
+      ([key, val]) => val && stripFoodKeyPrefix(key)?.trim().toLowerCase() === want
+    )
+    if (given) dates.add(row.doseDate)
   }
-  const givenCount = weeklyFoods.filter(f => (givenDates.get(f.name) ?? []).length > 0).length
+  return [...dates].sort()
+}
+
+function cadenceFromDates(dates: string[], food: WeeklyFood, targetDate: string | null, targetDay: number | null): WeeklyFoodCadence {
+  const count = dates.length
+  const target = weeklyTarget(food)
+  const met = target !== null && count >= target
+  let slack: number | null = null
+  if (target !== null && targetDay !== null) {
+    const needed = Math.max(0, target - count)
+    const givenOnTarget = targetDate !== null && dates.includes(targetDate)
+    const available = 7 - targetDay + (givenOnTarget ? 0 : 1)
+    slack = available - needed
+  }
+  return { count, target, met, slack }
+}
+
+/** Spec rules 3 and 6 for one food over the week window. */
+export function getWeeklyFoodCadence(
+  windowRows: DoseLogDay[],
+  food: WeeklyFood,
+  targetDate: string | null,
+  targetDay: number | null
+): WeeklyFoodCadence {
+  return cadenceFromDates(foodGiveDates(windowRows, food.name), food, targetDate, targetDay)
+}
+
+/** "Behind: 2 more needed, 1 day left" when slack is below 0, else null. */
+export function weeklyBehindLabel(c: WeeklyFoodCadence): string | null {
+  if (c.target === null || c.slack === null || c.slack >= 0) return null
+  const needed = Math.max(0, c.target - c.count)
+  const daysLeft = c.slack + needed
+  return `Behind: ${needed} more needed, ${daysLeft} ${daysLeft === 1 ? "day" : "days"} left`
+}
+
+export function getWeeklyFoodStatus(
+  windowRows: DoseLogDay[],
+  weeklyFoods: WeeklyFood[],
+  targetDate: string | null = null,
+  targetDay: number | null = null
+): WeeklyFoodStatus {
+  const givenDates = new Map<string, string[]>()
+  const perFood = new Map<string, WeeklyFoodCadence>()
+  for (const food of weeklyFoods) {
+    const dates = foodGiveDates(windowRows, food.name)
+    givenDates.set(food.name, dates)
+    perFood.set(food.name, cadenceFromDates(dates, food, targetDate, targetDay))
+  }
+  const targeted = [...perFood.values()].filter(c => c.target !== null)
+  const givenCount = targeted.filter(c => c.met).length
   return {
     givenDates,
+    perFood,
     givenCount,
-    total: weeklyFoods.length,
-    allGiven: weeklyFoods.length > 0 && givenCount === weeklyFoods.length,
+    total: targeted.length,
+    allGiven: targeted.length > 0 && givenCount === targeted.length,
   }
 }
 

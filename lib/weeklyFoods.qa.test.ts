@@ -31,15 +31,15 @@ function row(date: string, week: number, checked: Record<string, boolean> = {}, 
 }
 
 // Mirrors DailyView: fetched rows stop at yesterday; today is overlaid with live checks.
-function todayStatus(cycleDays: DoseLogDay[], today: string, anchorWeek: number, live: Record<string, boolean>) {
-  const rows = [...cycleDays.filter(d => d.doseDate !== today), row(today, anchorWeek, live)]
-  return getWeeklyFoodStatus(getWeekWindow(rows, today, anchorWeek, CYCLE), weeklyFoods)
+function todayStatus(cycleDays: DoseLogDay[], today: string, anchorWeek: number, live: Record<string, boolean>, day = 1) {
+  const rows = [...cycleDays.filter(d => d.doseDate !== today), row(today, anchorWeek, live, false, day)]
+  return getWeeklyFoodStatus(getWeekWindow(rows, today, anchorWeek, CYCLE), weeklyFoods, today, day)
 }
 
 // Mirrors DayEditor: the edited day's row is replaced by the draft.
 function editorStatus(fetched: DoseLogDay[], entry: DoseLogDay, draft: Record<string, boolean>) {
   const rows = [...fetched.filter(r => r.doseDate !== entry.doseDate), { ...entry, checkedFoods: draft }]
-  return getWeeklyFoodStatus(getWeekWindow(rows, entry.doseDate, entry.week, CYCLE), weeklyFoods)
+  return getWeeklyFoodStatus(getWeekWindow(rows, entry.doseDate, entry.week, CYCLE), weeklyFoods, entry.doseDate, entry.day)
 }
 
 describe("QA 1–2: Today, first use and all-at-once", () => {

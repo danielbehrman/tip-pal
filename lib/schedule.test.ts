@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { applyCrossCategoryCredit, treatmentRampDone, treatmentRampActive, advanceRampStepState, getRampOverrides, advanceProgressForDay, resolveRampAfterAdvance, finalizeDayRamp, calculateBufferFromProgress, todayDateString, addDays, advanceFoodProgress, classifyDoseLogDay, recomputeFoodProgressFromHistory, formatDateOnly, isSyntheticGapTimestamp, resolveDayView, dayNavBounds, getWeekWindow, getWeeklyFoodStatus, formatGivenTag, weeklyFoodCheckAction, weeklyGroupCheckKeys, getGlobalPosition } from "./schedule"
+import { applyCrossCategoryCredit, treatmentRampDone, treatmentRampActive, advanceRampStepState, getRampOverrides, advanceProgressForDay, resolveRampAfterAdvance, finalizeDayRamp, calculateBufferFromProgress, todayDateString, addDays, advanceFoodProgress, classifyDoseLogDay, recomputeFoodProgressFromHistory, formatDateOnly, isSyntheticGapTimestamp, resolveDayView, dayNavBounds, getWeekWindow, getWeeklyFoodStatus, getWeeklyFoodCadence, weeklyBehindLabel, formatGivenTag, weeklyFoodCheckAction, weeklyGroupCheckKeys, getGlobalPosition } from "./schedule"
 import { RecommendedFood, ReactionRamp, RampTreatmentFood, RampMaintenanceFood, ParsedSchedule, FoodProgress, DoseLogDay, WeeklyFood } from "./types"
 
 const recommendedFoods: RecommendedFood[] = [
@@ -1202,6 +1202,95 @@ describe("getWeeklyFoodStatus", () => {
       wkRow("2026-09-01", 1, { "morning-weekly-Sesame": true }),
     ]
     expect(getWeeklyFoodStatus(rows, weeklyFoods).givenDates.get("Sesame")).toEqual(["2026-09-01", "2026-09-03"])
+  })
+})
+
+describe("getWeeklyFoodCadence", () => {
+  const three: WeeklyFood = { name: "Chia", dose: 0.25, unit: "tsp", prepNote: null, cadence: { kind: "minPerWeek", count: 3 } }
+  const one: WeeklyFood = { name: "Chia", dose: 0.25, unit: "tsp", prepNote: null }
+  const adHoc: WeeklyFood = { ...one, cadence: { kind: "adHoc" } }
+  const given = (date: string, key = "morning-weekly-Chia") => wkRow(date, 1, { [key]: true })
+
+  it("target 1: met after one give", () => {
+    expect(getWeeklyFoodCadence([given("2026-09-01")], one, "2026-09-03", 3)).toEqual({ count: 1, target: 1, met: true, slack: 5 })
+  })
+  it("target 3: two gives is not met", () => {
+    const c = getWeeklyFoodCadence([given("2026-09-01"), given("2026-09-02")], three, "2026-09-03", 3)
+    expect([c.count, c.target, c.met]).toEqual([2, 3, false])
+  })
+  it("counts a give from each food key prefix, by name, any case", () => {
+    const rows = [given("2026-09-01"), given("2026-09-02", "morning-Chia"), given("2026-09-03", "evening-chia")]
+    expect(getWeeklyFoodCadence(rows, three, "2026-09-04", 4).count).toBe(3)
+  })
+  it("ignores medication keys", () => {
+    const rows = [given("2026-09-01", "morning-med-Chia"), given("2026-09-02", "evening-med-Chia")]
+    expect(getWeeklyFoodCadence(rows, three, "2026-09-03", 3).count).toBe(0)
+  })
+  it("counts a day once when it has several keys for the food", () => {
+    const rows = [wkRow("2026-09-01", 1, { "morning-weekly-Chia": true, "morning-Chia": true })]
+    expect(getWeeklyFoodCadence(rows, three, "2026-09-02", 2).count).toBe(1)
+  })
+  it("ignores false keys", () => {
+    expect(getWeeklyFoodCadence([wkRow("2026-09-01", 1, { "morning-weekly-Chia": false })], three, "2026-09-02", 2).count).toBe(0)
+  })
+  it("slack on day 1 with nothing given is 7 days minus 3 needed", () => {
+    expect(getWeeklyFoodCadence([], three, "2026-09-01", 1).slack).toBe(4)
+  })
+  it("slack on day 5: 3 days left (5, 6, 7) for 3 gives is 0, not behind", () => {
+    expect(getWeeklyFoodCadence([], three, "2026-09-05", 5).slack).toBe(0)
+  })
+  it("slack on day 5 after today's give: 2 days left for 2 gives is 0", () => {
+    expect(getWeeklyFoodCadence([given("2026-09-05")], three, "2026-09-05", 5).slack).toBe(0)
+  })
+  it("slack on day 6 with one give is 0, not behind: 2 days left, 2 needed", () => {
+    expect(getWeeklyFoodCadence([given("2026-09-01")], three, "2026-09-06", 6).slack).toBe(0)
+  })
+  it("slack on day 7 with one give is behind", () => {
+    const c = getWeeklyFoodCadence([given("2026-09-01")], three, "2026-09-07", 7)
+    expect(c.slack).toBe(-1)
+    expect(weeklyBehindLabel(c)).toBe("Behind: 2 more needed, 1 day left")
+  })
+  it("slack on day 7 after today's give, still short", () => {
+    const c = getWeeklyFoodCadence([given("2026-09-01"), given("2026-09-07")], three, "2026-09-07", 7)
+    expect(c.slack).toBe(-1)
+    expect(weeklyBehindLabel(c)).toBe("Behind: 1 more needed, 0 days left")
+  })
+  it("no behind label at or above zero slack", () => {
+    expect(weeklyBehindLabel(getWeeklyFoodCadence([], three, "2026-09-05", 5))).toBeNull()
+  })
+  it("ad hoc: count only, no target, never met, no slack", () => {
+    expect(getWeeklyFoodCadence([given("2026-09-01")], adHoc, "2026-09-07", 7)).toEqual({ count: 1, target: null, met: false, slack: null })
+    expect(weeklyBehindLabel(getWeeklyFoodCadence([], adHoc, "2026-09-07", 7))).toBeNull()
+  })
+  it("slack is null without a target day", () => {
+    expect(getWeeklyFoodCadence([], three, null, null).slack).toBeNull()
+  })
+})
+
+describe("getWeeklyFoodStatus with targets", () => {
+  const foods: WeeklyFood[] = [
+    { name: "Chia", dose: 1, unit: "tsp", prepNote: null, cadence: { kind: "minPerWeek", count: 3 } },
+    { name: "Pine Nut", dose: 20, unit: "nuts", prepNote: null },
+    { name: "Odd", dose: 1, unit: "tsp", prepNote: null, cadence: { kind: "adHoc" } },
+  ]
+  it("counts foods at target out of foods with a target", () => {
+    const rows = [
+      wkRow("2026-09-01", 1, { "morning-weekly-Chia": true, "morning-weekly-Pine Nut": true, "morning-weekly-Odd": true }),
+      wkRow("2026-09-02", 1, { "morning-weekly-Chia": true }),
+    ]
+    const s = getWeeklyFoodStatus(rows, foods, "2026-09-03", 3)
+    expect([s.givenCount, s.total, s.allGiven]).toEqual([1, 2, false])
+    expect(s.perFood.get("Chia")).toEqual({ count: 2, target: 3, met: false, slack: 4 })
+    expect(s.perFood.get("Odd")?.target).toBeNull()
+    expect(s.givenDates.get("Chia")).toEqual(["2026-09-01", "2026-09-02"])
+  })
+  it("is all given once every food with a target is met", () => {
+    const rows = ["01", "02", "03"].map(d => wkRow(`2026-09-${d}`, 1, { "morning-weekly-Chia": true, "morning-weekly-Pine Nut": true }))
+    expect(getWeeklyFoodStatus(rows, foods, "2026-09-03", 3).allGiven).toBe(true)
+  })
+  it("is never all given when no food has a target", () => {
+    const s = getWeeklyFoodStatus([wkRow("2026-09-01", 1, { "morning-weekly-Odd": true })], [foods[2]], "2026-09-01", 1)
+    expect([s.total, s.allGiven]).toEqual([0, false])
   })
 })
 

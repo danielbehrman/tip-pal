@@ -187,7 +187,8 @@ export default function DailyView({
             ]
           : cycleDays
         const weekWindow = getWeekWindow(rows, view.date, targetWeek, cycleStartDate)
-        weeklyStatus = { kind: "ok", status: getWeeklyFoodStatus(weekWindow, schedule.weeklyFoods) }
+        const targetDay = view.kind === "today" ? treatmentAnchor.day : (pastEntry?.day ?? null)
+        weeklyStatus = { kind: "ok", status: getWeeklyFoodStatus(weekWindow, schedule.weeklyFoods, view.date, targetDay) }
       }
     }
   }

@@ -121,7 +121,7 @@ export default function DayEditor({ entry, fallbackSchedule, onClose, onSaved, f
   } else if (weekRows) {
     const rows = [...weekRows.rows.filter(r => r.doseDate !== entry.doseDate), { ...entry, checkedFoods: draft }]
     const weekWindow = getWeekWindow(rows, entry.doseDate, entry.week, weekRows.cycleStartDate)
-    weeklyStatus = { kind: "ok", status: getWeeklyFoodStatus(weekWindow, fallbackSchedule.weeklyFoods) }
+    weeklyStatus = { kind: "ok", status: getWeeklyFoodStatus(weekWindow, fallbackSchedule.weeklyFoods, entry.doseDate, entry.day) }
   }
 
   async function startEditing() {
