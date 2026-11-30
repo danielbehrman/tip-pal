@@ -29,7 +29,9 @@ export function parseCadenceText(text: string | null | undefined): { cadence: Ca
       ? { cadence: { kind: "cycleDays", days: [...new Set(list)].sort((a, b) => a - b) }, needsReview: false }
       : flagged
   }
-  const perWeek = t.match(new RegExp(`^(\\d+)${PER_WEEK}$`))
+  const perWeek =
+    t.match(new RegExp(`^(\\d+)${PER_WEEK}$`)) ??
+    t.match(/^(\d+)\s*(?:(?:x|times)\s*weekly|\/\s*wk|days? (?:a|per) week)$/)
   if (perWeek && inWeek(Number(perWeek[1]))) {
     return { cadence: { kind: "minPerWeek", count: Number(perWeek[1]) }, needsReview: false }
   }

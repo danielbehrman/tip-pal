@@ -23,6 +23,21 @@ describe("parseCadenceText", () => {
     ["3-5x/week", review],
     ["", review],
     ["8 / week", review],
+    ["3 x weekly", min(3)],
+    ["3x weekly", min(3)],
+    ["2 times weekly", min(2)],
+    ["3/wk", min(3)],
+    ["3 / wk", min(3)],
+    ["4 days a week", min(4)],
+    ["4 days per week", min(4)],
+    ["1 day a week", min(1)],
+    ["7 days per week", min(7)],
+    ["3 x Weekly Maintenance Foods:", min(3)],
+    ["8x weekly", review],
+    ["0/wk", review],
+    ["8 days a week", review],
+    ["3 days weekly", review],
+    ["Up to 3 times weekly", review],
   ])("%s", (text, expected) => {
     expect(parseCadenceText(text)).toEqual(expected)
   })
