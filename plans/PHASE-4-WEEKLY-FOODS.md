@@ -2447,3 +2447,33 @@ describe("Slice 1 QA", () => {
 - [ ] **Step 6: Real parse (Project Owner authorization 2026-11-19).** Open only `~/Documents/Family/TIP - Joshy/Visit 11 - 2026.11 TIP Notes.pdf`, read-only. Extract only the sections Recommended Foods, Food Dosing Strategy, Maintenance, Treatment Foods and Next visit. Leave out the header, demographics, the medication table, and anything with names, date of birth, address, phone or ids. If the notes do not split cleanly into those sections, stop and report. Print the exact text to be sent. Then run it through the route's own prompt and `applyCadence` locally with the local `ANTHROPIC_API_KEY`, writing nothing to the database. Report (a) to (e). Because the medication table is not sent, check (e) can only confirm that no medication is invented and that no drug name from the prompt appears; Symbicort itself cannot be confirmed by this parse. This is a stop for the Project Owner.
 
 - [ ] **Step 7: BRIEF.md.** Replace Current Status, record decisions 12 to 14 and test counts, commit. Hand to Project Owner for on-device QA and UI sign-off. No push of main or the feature branch.
+
+---
+
+## Slice 2: moving maintenance foods between sections (Tasks 18 to 23) — DRAFT, blocked on decisions D1 to D5
+
+Written 2026-11-30. Criteria: BRIEF.md ticket "Weekly Maintenance Foods tracker", 23 to 26. Spec: "Moving maintenance foods between sections". Ships as build 5. Not started: Dev does not begin until D1 to D5 are answered.
+
+Why: build 4 sets targets only on foods already in Weekly. Foods the old parser put in Daily or Recommended cannot reach Weekly without the existing Re-parse, which resets the cycle (`archiveAndStartNewCycle`: dose_state W1D1, cycle start today, skip count 0, ramp cleared, Recommended counts cleared, treatment progress deleted and reseeded).
+
+Global constraints for Tasks 18 to 23:
+1. No migration. Sections and cadence live in `schedules.parsed_data`.
+2. No write to dose_state, treatment_food_progress, families.reaction_ramp or dose_log from either move path. The only write is `schedules.parsed_data` (plus `families.visit_number` / `next_appointment_date` if D3 says so).
+3. Treatment foods are never moved, added or removed by these paths.
+4. Past days keep their status (snapshot-based classification); tests prove it.
+5. Tests live in `lib/`. Run with `npx vitest run`.
+
+Open decisions (Architect, need Project Owner):
+- D1 Day of the move. That day is judged by its pre-move snapshot, so a Daily to Weekly move after the day's first check can show the day as "treatment complete" instead of "complete". Recommend: `classifyDoseLogDay` counts a daily food as given under `morning-<name>` or `morning-weekly-<name>`. Pure function; no existing past day changes (a food sits in one section per snapshot).
+- D2 Entry point for path 23a. Recommend a new Settings row "Update from visit notes" beside the existing "Re-parse schedule", which stays as the start-over flow.
+- D3 What the visit update replaces. Recommend: notes replace Daily, Weekly and Recommended foods and Medications. Treatment foods stay as they are; differences in the notes are listed as "not applied, start a New Cycle to change treatment foods". Visit number and appointment date: notes win, shown as rows in the diff (an appointment change moves buffer by date, not by reset).
+- D4 A grouped food that moves leaves its group (groups cannot mix daily and weekly). Recommend: remove it from the group and say so in the move confirmation and in the diff.
+- D5 Recommended gives are counts in `dose_state.recommended_food_counts`, not dated dose_log keys, so a move into or out of Recommended cannot carry this week's gives by name. Options: (a) accept that the moved food's current-week count starts at 0 in its new section, history unchanged; (b) start logging Recommended gives as dose_log keys so the name lookup covers them, a larger change. Recommend (a) for build 5, noted as a limit on criterion 24 for Recommended moves.
+
+Tasks:
+- Task 18: `moveMaintenanceFood(schedule, name, to)` in `lib/moveFood.ts` (pure). `to` is Daily, Weekly with a target (1 to 7 or ad hoc), or Recommended with a frequency. Keeps name, dose, unit, prepNote; refuses treatment foods and unknown names; applies D4. Tests first: every source and destination pair, target kept or set, group handling, schedule otherwise unchanged.
+- Task 19: past-day safety (D1). Tests first: a snapshot row is classified the same before and after a move in either direction; the move-day case per D1.
+- Task 20: Edit Foods "Move" action per maintenance row: section picker (Daily / Weekly with Times per week / Recommended with frequency), applied to the in-memory copy, persisted only on Save. UI sign-off required.
+- Task 21: `mergeVisitUpdate(current, parsed)` in `lib/visitUpdate.ts` (pure) and `diffVisitUpdate` producing rows: moved (from, to), added, removed, dose or unit changed, target changed (marking hand-set targets the notes would change), medications changed, treatment differences not applied, visit number and appointment date. Tests first, including a food moving Daily to Weekly with target 3.
+- Task 22: "Update from visit notes" flow (D2): paste, parse via `/api/parse-schedule` (same `applyCadence`), diff screen, Save calls `saveSchedule` only. Tests: the save path writes only `schedules` (source and state assertions, as in `lib/editFoods.cadence.test.ts`). UI sign-off required.
+- Task 23: Verification. Reviewer, then QA: every move pair on device on the test family; cycle start, week, day, buffer, ramp and Recommended counts identical before and after both paths; History for the previous 14 days unchanged; build 5.

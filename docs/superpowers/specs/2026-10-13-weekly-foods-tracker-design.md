@@ -161,3 +161,15 @@ QA permutations (on device, test family only):
 6. Parse the 11/16 notes on the test family: 3 / Week foods at target 3, six weeklies at target 1, seven dailies, both treatment tables, Symbicort.
 7. A test note with an unrecognized header shows the flag on Edit Foods; editing the target clears it.
 8. Today tab date navigation (fix/today-date-nav) on a skipped day.
+
+## Moving maintenance foods between sections (added 2026-11-30, BRIEF criteria 23 to 26)
+
+Requirement (Project Owner):
+1. Any maintenance food (daily, weekly, recommended) can be moved between maintenance sections through two paths, and both must exist:
+   a. Visit re-parse: the notes decide the section, with no manual edit by the user.
+   b. Manual move on Edit Foods: choose a food, choose Daily, Weekly (with times per week) or Recommended.
+2. Moves never reset the cycle, the week, position, buffer or logged gives. Gives stay counted by food name.
+3. Treatment foods are out of scope for moves.
+4. Re-parse versus hand edits: the notes win on parsed fields, and the user sees a diff before saving. Hand-set targets that would change are listed in that diff.
+
+Current state (2026-11-30): the Settings "Re-parse schedule" entry is the New Cycle flow and resets the cycle, so it does not meet item 2. Edit Foods has no move. Past days are classified from each dose_log row's schedule snapshot, so a move does not change them; the day of the move is judged by its pre-move snapshot. Recommended gives are stored in `dose_state.recommended_food_counts`, separate from dose_log keys. Design for both paths is pending Architect decisions (see plans/PHASE-4-WEEKLY-FOODS.md, Slice 2).

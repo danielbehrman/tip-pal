@@ -4,11 +4,11 @@
 Tip Pal — a daily dosing assistant for families in food allergy tolerance induction programs.
 
 ## Current Status
-Phase: Phase 4 — Engagement — Weekly Maintenance Foods tracker. Slice 1 built 2026-11-19 (2c9e192..451d08b), Reviewer PASS, QA CONDITIONAL PASS. 2026-11-30 (98e034e): parseCadenceText now also reads "N x weekly", "N times weekly", "N/wk", "N days a/per week"; Edit Foods cadence-preservation tests added; decision 13 approved, decision 14 pending on-device look. 340 tests pass, tsc clean.
+Phase: Phase 4 — Engagement — Weekly Maintenance Foods tracker. Slice 1 plus cadence forms and the Today date-nav fix pushed to main 2026-11-30 (7e0f580..5cedd5a), production deploy Ready on tippal.behrman.dev. iOS build 4 (030197e, local, not pushed) built with build:native and open in Xcode, not archived. Slice 2 (moves between maintenance sections, criteria 23 to 26) drafted in plans/PHASE-4-WEEKLY-FOODS.md, not started.
 Mode: Blocked
 Last Updated: 2026-11-30
-Blocker: (1) Real parse of the 11/16 notes: the PDF copy did not reach this session's scratchpad (the path is unique to each session; the previous session's folder no longer exists). (2) `fix/today-date-nav` preview: NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY are set for Production only, so a preview build would have no Supabase config. Not pushed; needs a Project Owner decision on Preview env vars. (3) On-device QA and UI sign-off for Slice 1 (decision 14, Reviewer minors 3 and 5). (4) Medications come only from the parse; there is no way to add one by hand, so parsing without the medication table leaves a family with no meds (fix proposed, needs go). (5) Edit Foods "clearing only takes effect on Save" is covered by state and source tests; a rendered-component test needs jsdom and @testing-library/react (dev-only), whose install was blocked by the permission classifier. main and feat/weekly-foods-tracker not pushed.
-Next Action: Project Owner decides on Preview Supabase env vars and re-copies the PDF into the current session's scratchpad; then run the real parse and push fix/today-date-nav.
+Blocker: (1) Slice 2 needs Project Owner answers on D1 to D5 before Dev starts. (2) Build 4 archive and upload in Xcode, and the simulator checklist, are Project Owner steps. (3) Real parse of the 11/16 notes still needs the PDF in the current session's scratchpad. (4) Decision 14 pending on-device look. Families on build 3 now get new-parser output from production: "N / Week" foods land in Weekly and show only on Day 7 there until they update.
+Next Action: Project Owner answers D1 to D5; then Tasks 18 to 23 tests first, Reviewer, QA, build 5.
 
 ## Product Goal
 Publish on Apple App Store and Google Play. Open source the repo for self-hosting. Optional donation model via milestone email — no subscription, no paywall. Differentiate from Tolerance Tracker 2 on: AI-powered schedule parsing, open source, and free.
@@ -982,6 +982,11 @@ Key spec: TBD — depends on Capacitor wrapper from Phase 3.
     20. NEW 2026-11-19. On the Today tab, a targeted food whose slack is below 0 (days left in the week minus gives still needed) shows a behind marker: an icon plus a text label, luminance-distinct, never color alone. No pop-up.
     21. NEW 2026-11-19. The reaction-ramp day counter ignores `morning-weekly-*` keys. Every other key still counts.
     22. NEW 2026-11-19. Gives are looked up by food name regardless of key prefix (`morning-weekly-`, `morning-`, `evening-`). Medication keys never count, and a day counts once.
+    23. NEW 2026-11-30. Any maintenance food (daily, weekly, recommended) can move between maintenance sections by two paths, and both must exist: (a) a visit re-parse, where the notes decide the section with no manual edit; (b) a manual move on Edit Foods: choose a food, then Daily, Weekly (with times per week) or Recommended.
+    24. NEW 2026-11-30. Moves never reset the cycle, the week, position, buffer or logged gives. Gives stay counted by food name.
+    25. NEW 2026-11-30. Treatment foods are out of scope for moves.
+    26. NEW 2026-11-30. Re-parse versus hand edits: the notes win on parsed fields, and the user sees a diff before saving. Hand-set targets that would change are listed in that diff.
+  - **Finding 2026-11-30 (criteria 23 to 26):** the existing Settings → Re-parse schedule is the New Cycle flow (`components/NewCycleFlow.tsx`, `archiveAndStartNewCycle`): it resets dose_state to W1D1, cycle start to today, skip count, the reaction ramp, Recommended counts and treatment progress. It cannot serve as path 23a. Past days keep their status after a move (every dose_log row carries a schedule snapshot), except the day of the move, which is judged by the snapshot taken before the move. Recommended gives live in `dose_state.recommended_food_counts`, not in dose_log keys, so moves into or out of Recommended do not carry gives today.
   - **Decisions 2026-11-30 (Project Owner):**
     - Decision 13 (group tint and behind text): approved. Decision 14 (behind pill): pending Project Owner's on-device look.
     - Criterion 18 extended: `parseCadenceText` also recognizes "N x weekly", "N times weekly", "N/wk", "N days a week" and "N days per week" (N 1 to 7) as target N. Unrecognized headers are still flagged. ("Up to N" keeps its existing forms only.)
