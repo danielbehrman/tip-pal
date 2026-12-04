@@ -4,11 +4,11 @@
 Tip Pal — a daily dosing assistant for families in food allergy tolerance induction programs.
 
 ## Current Status
-Phase: Phase 4 — Engagement — Weekly Maintenance Foods tracker. Production on main 5cedd5a. iOS build 4 (archived with Xcode 27.2, iOS 27 SDK) crashes at launch on iOS 27.2.1: `_UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption` — "Application failed to launch: UIScene life cycle is required". Build 3 was built with an older SDK. Fix (uncommitted, 2026-12-04): UIApplicationSceneManifest in Info.plist loading Main.storyboard, `SceneDelegate` in AppDelegate.swift forwarding URL opens and user activities to Capacitor, `UIMainStoryboardFile` removed. Verified in Release on iOS 27.2 (crash reproduced before, login screen renders after) and iOS 26.5 simulators. Also uncommitted: iOS deployment target 15.0 for the app project and all Pods (Podfile platform and post_install override), required by Xcode 27.2.
-Mode: Blocked
+Phase: Phase 4 — Engagement — Weekly Maintenance Foods tracker. Production on main 5cedd5a. iOS build 5 (c141c13, local main, not pushed) uploaded to App Store Connect 2026-12-04 from the command line: UIScene lifecycle adoption fixing build 4's iOS 27 launch crash, iOS 15.0 deployment target for app and Pods. Same web bundle as build 4. Verified launching in Release on iOS 27.2 and 26.5 simulators; not yet on a device. Build 4 is unusable on iOS 27 and should not be distributed.
+Mode: Dogfooding
 Last Updated: 2026-12-04
-Blocker: Build 4 unusable on iOS 27. Needs Project Owner go to commit the scene-lifecycle and deployment-target fixes, bump to build 5 and upload (command-line upload failed: "App Store Connect access for QY3VF8Z6XA is required"; Organizer upload works). Slice 2 then ships as build 6.
-Next Action: Project Owner go on build 5 (scene-lifecycle fix only); then Re-parse checklist on device.
+Blocker: None. Build 5 is processing in App Store Connect (export compliance question may need answering there).
+Next Action: Project Owner installs build 5 from TestFlight, confirms it launches, then runs the Re-parse checklist on the live family account and reports; Slice 2 (Tasks 18 to 23) then ships as build 6.
 
 ## Product Goal
 Publish on Apple App Store and Google Play. Open source the repo for self-hosting. Optional donation model via milestone email — no subscription, no paywall. Differentiate from Tolerance Tracker 2 on: AI-powered schedule parsing, open source, and free.
