@@ -722,6 +722,8 @@ export async function saveFoodProgress(
     anchor_at: fp.anchorAt,
     updated_at: now,
   }))
+  // D9: a hand-entered plan may have no treatment foods yet.
+  if (rows.length === 0) return
   const { error } = await getClient()
     .from("treatment_food_progress")
     .upsert(rows, { onConflict: "family_id,food_name" })
