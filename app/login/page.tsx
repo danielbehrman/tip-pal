@@ -72,7 +72,7 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex flex-col min-h-screen" style={{ background: "var(--color-bg)" }}>
+    <div className="flex flex-col min-h-[100dvh]" style={{ background: "var(--color-bg)" }}>
       {/* Orange hero */}
       <div
         className="flex flex-col items-center px-6 pb-12 gap-3"

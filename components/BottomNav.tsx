@@ -58,6 +58,10 @@ export default function BottomNav() {
   if (HIDDEN_ROUTES.has(normalizedPathname)) return null
 
   return (
+    <>
+    {/* Task 35: the spacer that keeps content clear of the nav lives here, so
+        screens without the nav (login, setup) get no extra height and no scroll. */}
+    <div aria-hidden="true" style={{ height: 90 }} />
     <nav
       className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full flex items-center"
       style={{
@@ -88,5 +92,6 @@ export default function BottomNav() {
         )
       })}
     </nav>
+    </>
   )
 }

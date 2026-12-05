@@ -89,6 +89,17 @@ html {
   -webkit-text-size-adjust: 100%;
 }
 
+/* Task 31: iOS zooms into any field under 16px when it is focused. This rule is
+   outside every @layer, so it beats Tailwind utilities such as text-sm. */
+input, select, textarea {
+  font-size: max(16px, 1em);
+}
+
+/* Task 31: no sideways panning. clip (not hidden) keeps position: sticky working. */
+html, body {
+  overflow-x: clip;
+}
+
 body, html {
   margin: 0;
   padding: 0;
