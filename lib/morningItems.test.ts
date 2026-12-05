@@ -35,3 +35,32 @@ describe("buildWeeklyItems", () => {
     expect(buildWeeklyItems([], [weeklyGroup])).toEqual([])
   })
 })
+
+describe("groups render only when whole in one list (Bug B, DB2)", () => {
+  const split: FoodGroup = { id: "g-split", name: "Jammy", foodNames: ["Jam", "Sesame"], sortOrder: 2 }
+  it("daily list draws the daily member as a standalone row", () => {
+    expect(buildMorningItems([milk, jam], [split]).map(i => i.type)).toEqual(["standalone", "standalone"])
+  })
+  it("weekly list draws the weekly member as a standalone row", () => {
+    expect(buildWeeklyItems([sesame, hemp], [split]).map(i => i.type)).toEqual(["standalone", "standalone"])
+  })
+  it("a split group never appears as a group in either section", () => {
+    const groupsIn = [...buildMorningItems([milk, jam], [split]), ...buildWeeklyItems([sesame, hemp], [split])]
+      .filter(i => i.type === "group")
+    expect(groupsIn).toHaveLength(0)
+  })
+  it("a group with a stale member draws its present members standalone", () => {
+    const stale: FoodGroup = { id: "g-stale", name: "Old", foodNames: ["Egg", "Gone"], sortOrder: 3 }
+    expect(buildMorningItems([egg], [stale]).map(i => i.type)).toEqual(["standalone"])
+  })
+  it("a whole group still renders once, with all members", () => {
+    const items = buildMorningItems([egg, milk, jam], [dailyGroup])
+    const groups = items.filter(i => i.type === "group")
+    expect(groups).toHaveLength(1)
+    expect(groups[0].type === "group" && groups[0].foods.map(f => f.food.name)).toEqual(["Egg", "Jam"])
+  })
+  it("a past snapshot with the group whole still draws it as a group", () => {
+    const pastJammy: FoodGroup = { id: "g-j", name: "Jammy", foodNames: ["Jam", "Egg"], sortOrder: 0 }
+    expect(buildMorningItems([jam, egg], [pastJammy])[0].type).toBe("group")
+  })
+})

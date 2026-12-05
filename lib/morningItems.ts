@@ -7,9 +7,10 @@ type GroupedItem<F, P extends string> =
 export type MorningItem = GroupedItem<MaintenanceFood, "morning">
 export type WeeklyItem = GroupedItem<WeeklyFood, "morning-weekly">
 
-// A group is emitted once, at its first member's position in `foods`, with
-// only the members present in `foods`. Groups are all-daily or all-weekly,
-// so each group surfaces in exactly one of the two lists.
+// A group is emitted once, at its first member's position in `foods`, and only
+// when ALL of its members are in `foods`. A group split across daily and
+// weekly, or with a member no longer in the plan, draws its present members as
+// standalone rows, so it can never appear in two sections (Bug B, DB2).
 function buildGroupedItems<F extends { name: string }, P extends string>(
   foods: F[],
   groups: FoodGroup[],
@@ -23,7 +24,8 @@ function buildGroupedItems<F extends { name: string }, P extends string>(
   const items: GroupedItem<F, P>[] = []
   for (const food of foods) {
     const group = foodToGroup.get(food.name)
-    if (!group) {
+    const whole = !!group && group.foodNames.every(n => foods.some(f => f.name === n))
+    if (!group || !whole) {
       items.push({ type: "standalone", food, prefix })
       continue
     }
