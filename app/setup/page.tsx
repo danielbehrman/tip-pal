@@ -5,44 +5,42 @@ import { useRouter } from "next/navigation"
 import ScheduleReview from "@/components/ScheduleReview"
 import SignOutButton from "@/components/SignOutButton"
 import { ParsedSchedule } from "@/lib/types"
-import { saveSchedule, saveDoseState, getSession } from "@/lib/supabase"
+import PlanParser from "@/components/PlanParser"
+import { saveSchedule, saveDoseState, getSession, fetchFamilyName } from "@/lib/supabase"
 import { todayDateString } from "@/lib/schedule"
+import { emptySchedule } from "@/lib/manualFoods"
 
-type View = "paste" | "loading" | "review" | "error"
+type View = "paste" | "review" | "error"
 
 export default function SetupPage() {
   const router = useRouter()
   const [view, setView] = useState<View>("paste")
-  const [rawText, setRawText] = useState("")
+  const [knownNames, setKnownNames] = useState<string[]>([])
   const [parsedSchedule, setParsedSchedule] = useState<ParsedSchedule | null>(null)
   const [error, setError] = useState("")
 
   useEffect(() => {
     getSession().then((session) => {
-      if (!session) router.replace("/login")
+      if (!session) { router.replace("/login"); return }
+      fetchFamilyName().then(n => setKnownNames(n ? [n] : []), () => {})
     })
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  async function handleSubmit() {
-    setView("loading")
+  // D9: a new account can skip parsing. Save an empty schedule and add foods by hand.
+  async function handleManual() {
     try {
-      const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? ""
-      const res = await fetch(`${apiBase}/api/parse-schedule`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: rawText }),
+      await saveSchedule(emptySchedule())
+      await saveDoseState({
+        currentWeek: 1,
+        currentDay: 1,
+        checkedFoods: {},
+        cycleStartDate: todayDateString(),
+        skipCount: 0,
       })
-      const data = await res.json()
-      if (!res.ok || data.error) {
-        setError(data.error ?? "Unknown error")
-        setView("error")
-        return
-      }
-      setParsedSchedule(data.schedule)
-      setView("review")
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Network error")
+      router.push("/edit-foods?setup=1")
+    } catch {
+      setError("Couldn't start your schedule. Check your connection and try again.")
       setView("error")
     }
   }
@@ -94,56 +92,14 @@ export default function SetupPage() {
         <SignOutButton />
       </header>
 
-      {/* Paste view */}
-      {(view === "paste" || view === "loading") && (
-        <div className="px-4 pt-6 pb-24 flex flex-col gap-4">
-          <div>
-            <p className="text-sm font-medium mb-1" style={{ color: "var(--color-text-primary)" }}>
-              Paste your dosing plan
-            </p>
-            <textarea
-              className="w-full p-4 rounded-xl text-base resize-none outline-none"
-              style={{
-                minHeight: 200,
-                border: "0.5px solid var(--color-primary-border)",
-                color: "var(--color-text-primary)",
-                background: "#fff",
-              }}
-              placeholder="Paste dosing schedule notes here…"
-              value={rawText}
-              onChange={e => setRawText(e.target.value)}
-              disabled={view === "loading"}
-            />
-          </div>
-
-          {view === "loading" ? (
-            <p className="text-center text-sm py-3" style={{ color: "var(--color-text-secondary)" }}>
-              Parsing your dosing plan…
-            </p>
-          ) : (
-            <>
-              <button
-                className="w-full py-4 rounded-xl text-base font-semibold text-white disabled:opacity-40"
-                style={{ background: "var(--color-primary-mid)" }}
-                onClick={handleSubmit}
-                disabled={rawText.trim() === ""}
-              >
-                Parse dosing plan
-              </button>
-              <p className="text-xs text-center" style={{ color: "var(--color-text-muted)" }}>
-                Copy from your patient portal (e.g. TIPConnect) and paste above.
-              </p>
-              <button
-                type="button"
-                className="text-sm text-center"
-                style={{ color: "var(--color-text-secondary)" }}
-                onClick={() => router.push("/onboarding")}
-              >
-                Enter foods manually instead.
-              </button>
-            </>
-          )}
-        </div>
+      {/* Paste, preview and send (D6, D7, D8, D11) */}
+      {view === "paste" && (
+        <PlanParser
+          heading="Paste your dosing plan"
+          knownNames={knownNames}
+          onParsed={schedule => { setParsedSchedule(schedule); setView("review") }}
+          onManual={handleManual}
+        />
       )}
 
       {/* Review view */}

@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { ParsedSchedule, MaintenanceFood, WeeklyFood, TreatmentFood, TreatmentWeek, RecommendedFood, Medication } from "@/lib/types"
-import { getSession, fetchSchedule, saveSchedule } from "@/lib/supabase"
+import { getSession, fetchSchedule, saveSchedule, fetchOnboarded } from "@/lib/supabase"
+import { addToSchedule, AddInput, AddKind } from "@/lib/manualFoods"
 import { weeklyTarget, setWeeklyTarget, confirmCadence, cadenceReviewText } from "@/lib/cadence"
 
 function RowDivider() {
@@ -62,13 +63,22 @@ export default function EditFoodsPage() {
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+  // D9: manual entry. setupMode is the new-account path from setup (?setup=1).
+  const [setupMode, setSetupMode] = useState(false)
+  const [onboarded, setOnboarded] = useState(true)
+  const emptyAdd: AddInput = { kind: "daily", name: "", dose: "", unit: "", timesPerWeek: "", frequency: "" }
+  const [addInput, setAddInput] = useState<AddInput>(emptyAdd)
+  const [addError, setAddError] = useState<string | null>(null)
+  const [addedName, setAddedName] = useState<string | null>(null)
 
   useEffect(() => {
     async function load() {
       const session = await getSession().catch(() => null)
       if (!session) { router.replace("/login"); return }
+      setSetupMode(new URLSearchParams(window.location.search).get("setup") === "1")
       const s = await fetchSchedule().catch(() => null)
       if (!s) { router.replace("/setup"); return }
+      setOnboarded(await fetchOnboarded().catch(() => true))
       setSchedule(s)
     }
     load()
@@ -151,12 +161,23 @@ export default function EditFoodsPage() {
     })
   }
 
+  function handleAdd() {
+    if (!schedule) return
+    const r = addToSchedule(schedule, addInput, { allowTreatment: !onboarded })
+    if (!r.ok) { setAddError(r.error); setAddedName(null); return }
+    setSchedule(r.schedule)
+    setAddError(null)
+    setAddedName(addInput.name.trim())
+    setAddInput({ ...emptyAdd, kind: addInput.kind })
+  }
+
   async function handleSave() {
     if (!schedule) return
     setSaving(true)
     setSaveError(null)
     try {
       await saveSchedule(schedule)
+      if (setupMode) router.replace("/onboarding")
       setSaved(true)
       setTimeout(() => setSaved(false), 2000)
     } catch (err) {
@@ -174,15 +195,122 @@ export default function EditFoodsPage() {
         className="px-4 pb-4 flex items-center justify-between"
         style={{ background: "var(--color-primary)", paddingTop: "calc(env(safe-area-inset-top, 0px) + 1.25rem)" }}
       >
-        <button onClick={() => router.back()} className="text-white" aria-label="Back">‹ Settings</button>
-        <h1 className="text-base font-semibold text-white">Edit foods &amp; doses</h1>
-        <button onClick={handleSave} disabled={saving} className="text-white font-semibold disabled:opacity-50">
-          {saving ? "Saving…" : saved ? "Saved" : "Save"}
+        <button onClick={() => router.back()} className="text-white" aria-label="Back" style={{ minHeight: 44 }}>{setupMode ? "‹ Back" : "‹ Settings"}</button>
+        <h1 className="text-base font-semibold text-white">{setupMode ? "Your foods" : "Edit foods & doses"}</h1>
+        <button onClick={handleSave} disabled={saving} className="text-white font-semibold disabled:opacity-50" style={{ minHeight: 44 }}>
+          {saving ? "Saving…" : saved ? "Saved" : setupMode ? "Continue" : "Save"}
         </button>
       </header>
 
       <div className="flex-1 px-4 pt-4 pb-24 flex flex-col gap-5">
         {saveError && <p className="text-sm" style={{ color: "#dc2626" }}>{saveError}</p>}
+
+        {setupMode && (
+          <p className="text-sm" style={{ color: "var(--color-text-primary)" }}>
+            Add each food and medication from your plan, then tap Continue. You can change them later in Settings.
+          </p>
+        )}
+
+        {/* D9: add a food or medication by hand */}
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--color-text-secondary)" }}>Add a food or medication</p>
+          <div className="bg-white rounded-xl p-4 flex flex-col gap-3" style={{ border: "0.5px solid var(--color-primary-border)" }}>
+            <label className="flex flex-col gap-1 text-sm" style={{ color: "var(--color-text-primary)" }}>
+              Type
+              <select
+                value={addInput.kind}
+                onChange={e => { setAddInput({ ...addInput, kind: e.target.value as AddKind }); setAddError(null) }}
+                className="w-full px-3 py-2 rounded-lg bg-white"
+                style={{ border: "0.5px solid var(--color-primary-border)", minHeight: 44 }}
+              >
+                <option value="daily">Daily maintenance food</option>
+                <option value="weekly">Weekly maintenance food</option>
+                {!onboarded && <option value="treatment">Treatment food (week 1 dose)</option>}
+                <option value="medication">Daily medication</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-sm" style={{ color: "var(--color-text-primary)" }}>
+              Name
+              <input
+                type="text"
+                value={addInput.name}
+                onChange={e => setAddInput({ ...addInput, name: e.target.value })}
+                placeholder={addInput.kind === "medication" ? "e.g. Cetirizine" : "e.g. Peanut butter"}
+                autoComplete="off"
+                className="w-full px-3 py-2 rounded-lg"
+                style={{ border: "0.5px solid var(--color-primary-border)", minHeight: 44 }}
+              />
+            </label>
+            <div className="flex gap-3">
+              <label className="flex-1 flex flex-col gap-1 text-sm" style={{ color: "var(--color-text-primary)" }}>
+                Dose
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={addInput.dose}
+                  onChange={e => setAddInput({ ...addInput, dose: e.target.value })}
+                  placeholder="1"
+                  className="w-full px-3 py-2 rounded-lg"
+                  style={{ border: "0.5px solid var(--color-primary-border)", minHeight: 44 }}
+                />
+              </label>
+              <label className="flex-1 flex flex-col gap-1 text-sm" style={{ color: "var(--color-text-primary)" }}>
+                Unit
+                <input
+                  type="text"
+                  value={addInput.unit}
+                  onChange={e => setAddInput({ ...addInput, unit: e.target.value })}
+                  placeholder={addInput.kind === "medication" || addInput.kind === "treatment" ? "mg" : "tsp"}
+                  autoComplete="off"
+                  className="w-full px-3 py-2 rounded-lg"
+                  style={{ border: "0.5px solid var(--color-primary-border)", minHeight: 44 }}
+                />
+              </label>
+            </div>
+            {addInput.kind === "weekly" && (
+              <label className="flex flex-col gap-1 text-sm" style={{ color: "var(--color-text-primary)" }}>
+                Times per week
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={addInput.timesPerWeek}
+                  onChange={e => setAddInput({ ...addInput, timesPerWeek: e.target.value })}
+                  placeholder="1"
+                  className="w-full px-3 py-2 rounded-lg"
+                  style={{ border: "0.5px solid var(--color-primary-border)", minHeight: 44 }}
+                />
+              </label>
+            )}
+            {addInput.kind === "medication" && (
+              <label className="flex flex-col gap-1 text-sm" style={{ color: "var(--color-text-primary)" }}>
+                How often
+                <input
+                  type="text"
+                  value={addInput.frequency}
+                  onChange={e => setAddInput({ ...addInput, frequency: e.target.value })}
+                  placeholder="once daily"
+                  autoComplete="off"
+                  className="w-full px-3 py-2 rounded-lg"
+                  style={{ border: "0.5px solid var(--color-primary-border)", minHeight: 44 }}
+                />
+              </label>
+            )}
+            {addError && <p className="text-sm" role="alert" style={{ color: "#dc2626" }}>{addError}</p>}
+            {addedName && !addError && (
+              <p className="text-sm" role="status" style={{ color: "var(--color-text-primary)" }}>
+                Added {addedName}. Tap {setupMode ? "Continue" : "Save"} to keep it.
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={handleAdd}
+              className="w-full py-3 rounded-xl text-base font-semibold text-white"
+              style={{ background: "var(--color-primary-mid)", minHeight: 44 }}
+            >
+              Add
+            </button>
+          </div>
+        </div>
 
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--color-text-secondary)" }}>Maintenance foods</p>
