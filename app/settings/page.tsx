@@ -13,8 +13,10 @@ import {
   fetchFoodGroups,
   saveChildName,
   uploadChildPhoto,
-  saveChildPhotoUrl,
+  removeChildPhoto,
   fetchChildPhotoUrl,
+  markOnboarded,
+  deleteAccount,
   saveAppointmentDate,
   fetchFliesToAppointments,
   saveFliesToAppointments,
@@ -37,6 +39,7 @@ import GroupsManager from "@/components/GroupsManager"
 import FoodPositionStepper from "@/components/FoodPositionStepper"
 import TravelDayToggle from "@/components/TravelDayToggle"
 import { getGlobalPosition } from "@/lib/schedule"
+import ConfirmSheet from "@/components/ui/ConfirmSheet"
 
 const APP_VERSION = "0.1.0"
 
@@ -73,7 +76,9 @@ export default function SettingsPage() {
   const [pushSubscribed, setPushSubscribed] = useState(false)
   const [saving, setSaving] = useState(false)
   const [subscribing, setSubscribing] = useState(false)
-  const [nameError, setNameError] = useState(false)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -235,12 +240,41 @@ export default function SettingsPage() {
     setPhotoError(null)
     try {
       const url = await uploadChildPhoto(file)
-      await saveChildPhotoUrl(url)
       setChildPhotoUrl(url)
     } catch (err) {
       setPhotoError(err instanceof Error ? err.message : "Photo upload failed")
     } finally {
       setPhotoUploading(false)
+      // Let the same file be picked again after a failure.
+      e.target.value = ""
+    }
+  }
+
+  // D5: the photo is removable.
+  async function handleRemovePhoto() {
+    setPhotoUploading(true)
+    setPhotoError(null)
+    try {
+      await removeChildPhoto()
+      setChildPhotoUrl(null)
+    } catch {
+      setPhotoError("Couldn't remove the photo. Try again.")
+    } finally {
+      setPhotoUploading(false)
+    }
+  }
+
+  // D12: Delete Account.
+  async function handleDeleteAccount() {
+    setDeleting(true)
+    setDeleteError(null)
+    try {
+      await deleteAccount()
+      router.replace("/login")
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : "Couldn't delete your account. Try again.")
+      setDeleting(false)
+      setConfirmingDelete(false)
     }
   }
 
@@ -290,10 +324,11 @@ export default function SettingsPage() {
   }
 
   async function saveOtherFields() {
-    if (!childName.trim()) { setNameError(true); return }
     setSaving(true)
     setSaveError(null)
     try {
+      // D5: the name is optional. Clearing it must not send the family back to onboarding.
+      if (!childName.trim()) await markOnboarded()
       await saveChildName(childName.trim())
       if (appointmentDateLoaded.current) {
         await saveAppointmentDate(appointmentDate || null)
@@ -374,19 +409,27 @@ export default function SettingsPage() {
                 <input
                   type="text"
                   value={childName}
-                  onChange={e => { setChildName(e.target.value); setNameError(false) }}
-                  placeholder="Child's name"
+                  onChange={e => setChildName(e.target.value)}
+                  placeholder="First name (optional)"
+                  aria-label="Child's first name (optional)"
+                  autoComplete="off"
                   className="w-full text-base bg-transparent outline-none"
                   style={{
-                    color: nameError ? "#dc2626" : "var(--color-text-primary)",
-                    borderBottom: `1px solid ${nameError ? "#dc2626" : "var(--color-primary-border)"}`,
+                    color: "var(--color-text-primary)",
+                    borderBottom: "1px solid var(--color-primary-border)",
                     paddingBottom: 4,
                   }}
                 />
-                {nameError && (
-                  <p className="text-xs mt-1" style={{ color: "#dc2626" }}>
-                    Name is required
-                  </p>
+                {childPhotoUrl && (
+                  <button
+                    type="button"
+                    onClick={handleRemovePhoto}
+                    disabled={photoUploading}
+                    className="text-sm mt-2 disabled:opacity-50"
+                    style={{ color: "var(--color-text-secondary)", minHeight: 44, textDecoration: "underline" }}
+                  >
+                    Remove photo
+                  </button>
                 )}
               </div>
             </div>
@@ -639,8 +682,33 @@ export default function SettingsPage() {
                 Sign out
               </span>
             </button>
+            <RowDivider />
+            <button
+              onClick={() => { setDeleteError(null); setConfirmingDelete(true) }}
+              className="w-full flex items-center px-4 py-3 text-left"
+              style={{ minHeight: 44 }}
+            >
+              <span className="text-sm font-medium" style={{ color: "#dc2626" }}>
+                Delete account
+              </span>
+            </button>
           </div>
+          {deleteError && (
+            <p className="text-sm mt-2" role="alert" style={{ color: "#dc2626" }}>{deleteError}</p>
+          )}
         </div>
+
+        {confirmingDelete && (
+          <ConfirmSheet
+            message="Delete your account?"
+            detail="This permanently deletes your sign-in, your schedule, dosing history, positions, groups and photo. If someone else shares this family, only your sign-in is removed and the family's data stays for them. This cannot be undone."
+            confirmLabel="Delete account"
+            cancelLabel="Keep account"
+            busy={deleting}
+            onConfirm={handleDeleteAccount}
+            onCancel={() => setConfirmingDelete(false)}
+          />
+        )}
 
         {/* Legal */}
         <div>

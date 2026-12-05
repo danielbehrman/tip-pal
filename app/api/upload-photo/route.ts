@@ -1,52 +1,46 @@
 import { NextRequest, NextResponse } from "next/server"
-import { createClient } from "@supabase/supabase-js"
-
-const CAPACITOR_ORIGINS = new Set(["capacitor://localhost", "https://localhost"])
-
-function corsHeaders(req: NextRequest): Record<string, string> {
-  const origin = req.headers.get("origin") ?? ""
-  if (CAPACITOR_ORIGINS.has(origin)) {
-    return { "Access-Control-Allow-Origin": origin }
-  }
-  return {}
-}
+import { corsHeaders, preflight } from "@/lib/server/cors"
+import { requireUser } from "@/lib/server/auth"
+import { avatarPathFor, AVATAR_TYPES, MAX_AVATAR_BYTES } from "@/lib/avatar"
 
 export async function OPTIONS(req: NextRequest) {
-  return new NextResponse(null, { status: 204, headers: corsHeaders(req) })
+  return preflight(req)
 }
 
+// D3, D4: sign-in required; the photo always goes to the signed-in user's own
+// family folder in the private avatars bucket. The client never names the family.
 export async function POST(req: NextRequest) {
   const cors = corsHeaders(req)
+  const fail = (status: number, error: string) => NextResponse.json({ error }, { status, headers: cors })
+
+  const auth = await requireUser(req.headers.get("authorization"))
+  if (!auth.ok) return fail(auth.status, auth.error)
+
+  let file: File | null = null
   try {
-    const formData = await req.formData()
-    const file = formData.get("file") as File | null
-    const familyId = formData.get("familyId") as string | null
-
-    if (!file || !familyId) {
-      return NextResponse.json({ error: "Missing file or familyId" }, { status: 400, headers: cors })
-    }
-
-    const supabase = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    )
-
-    const ext = file.type === "image/png" ? "png" : "jpg"
-    const path = `${familyId}/avatar.${ext}`
-    const bytes = await file.arrayBuffer()
-
-    const { error } = await supabase.storage
-      .from("avatars")
-      .upload(path, bytes, { upsert: true, contentType: file.type })
-
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500, headers: cors })
-    }
-
-    const { data } = supabase.storage.from("avatars").getPublicUrl(path)
-    return NextResponse.json({ url: data.publicUrl }, { status: 200, headers: cors })
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "Upload failed"
-    return NextResponse.json({ error: msg }, { status: 500, headers: cors })
+    const form = await req.formData()
+    const f = form.get("file")
+    file = f instanceof File ? f : null
+  } catch {
+    return fail(400, "Invalid upload")
   }
+  if (!file) return fail(400, "Missing file")
+  if (!AVATAR_TYPES.includes(file.type)) return fail(415, "Use a JPEG, PNG, HEIC or WebP photo")
+  if (file.size > MAX_AVATAR_BYTES) return fail(413, "That photo is too large. Pick one under 8 MB.")
+
+  const path = avatarPathFor(auth.familyId, file.type)
+  const bucket = auth.admin.storage.from("avatars")
+
+  // Remove any earlier photo with a different extension, so only one remains.
+  const { data: existing } = await bucket.list(auth.familyId)
+  const stale = (existing ?? []).map(o => `${auth.familyId}/${o.name}`).filter(p => p !== path)
+  if (stale.length) await bucket.remove(stale)
+
+  const { error } = await bucket.upload(path, await file.arrayBuffer(), { upsert: true, contentType: file.type })
+  if (error) return fail(500, "Upload failed. Try again.")
+
+  const { error: saveError } = await auth.admin.from("families").update({ child_photo_url: path }).eq("id", auth.familyId)
+  if (saveError) return fail(500, "Upload failed. Try again.")
+
+  return NextResponse.json({ path }, { status: 200, headers: cors })
 }

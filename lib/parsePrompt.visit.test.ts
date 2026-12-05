@@ -11,7 +11,9 @@ describe("parser: next visit (DA2)", () => {
     expect(src).toMatch(/nextVisitNumber:[^\n]*Never derive it from the current visit/)
     expect(src).toMatch(/nextVisitNumber[^\n]*Omit/)
   })
-  it("sanitizes it in app code before returning", () => {
-    expect(src).toMatch(/nextVisitNumber: cleanVisitText\(/)
+  it("sanitizes it in app code before returning (build 6: inside pickSchedule)", () => {
+    const pick = readFileSync(join(__dirname, "server/pickSchedule.ts"), "utf8")
+    expect(pick).toMatch(/const next = cleanVisitText\(o\.nextVisitNumber\)/)
+    expect(src).toMatch(/const schedule = pickSchedule\(parsed\)/)
   })
 })

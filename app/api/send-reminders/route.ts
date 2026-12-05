@@ -54,7 +54,7 @@ export async function GET(req: NextRequest) {
       .in("id", userIds),
     supabaseAdmin
       .from("families")
-      .select("id, name")
+      .select("id, child_name")
       .in("id", familyIds),
   ])
 
@@ -71,11 +71,13 @@ export async function GET(req: NextRequest) {
     const hhmm = currentHHMM(tz)
     const morning = (profile.morning_reminder as string | null)?.slice(0, 5)
     const evening = (profile.evening_reminder as string | null)?.slice(0, 5)
-    const familyName = (family?.name as string | null) ?? "your child"
+    // D5: the name is optional; an empty or missing name reads "your child".
+    const childName = ((family?.child_name as string | null) ?? "").trim()
 
     let body: string | null = null
-    if (morning === hhmm) body = `Time for ${familyName}'s morning dose`
-    else if (evening === hhmm) body = `Time for ${familyName}'s evening dose`
+    const whose = childName ? `${childName}'s` : "your child's"
+    if (morning === hhmm) body = `Time for ${whose} morning dose`
+    else if (evening === hhmm) body = `Time for ${whose} evening dose`
     if (!body) continue
 
     try {

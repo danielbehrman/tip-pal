@@ -1,6 +1,8 @@
 import { createClient, SupabaseClient, Session } from "@supabase/supabase-js"
 import { ParsedSchedule, DoseState, DoseLogDay, FoodGroup, FoodProgress, ReactionRamp, PreviousRamp } from "./types"
 import { getCalendarPosition, todayDateString } from "./schedule"
+import { avatarPathFromStored } from "./avatar"
+import type { ConsentRecord, ConsentChoice } from "./consent"
 
 // Captured at module evaluation time so Turbopack can inline them as literals
 // during static export builds — process.env is not available at runtime in Capacitor.
@@ -136,7 +138,8 @@ export async function saveFamilyConfig(
   const familyId = await getFamilyId()
   const { error } = await getClient()
     .from("families")
-    .update({ name, child_name: name, next_appointment_date: appointmentDate })
+    // D5: the name is optional; onboarded_at marks onboarding done without it.
+    .update({ name: name.trim(), child_name: name.trim() || null, next_appointment_date: appointmentDate, onboarded_at: new Date().toISOString() })
     .eq("id", familyId)
   if (error) throw error
 }
@@ -150,36 +153,54 @@ export async function saveFamilyName(name: string): Promise<void> {
   if (error) throw error
 }
 
+/** D5: the name is optional; an empty name clears it. */
 export async function saveChildName(name: string): Promise<void> {
   const familyId = await getFamilyId()
+  const trimmed = name.trim()
   const { error } = await getClient()
     .from("families")
-    .update({ child_name: name })
+    .update({ child_name: trimmed || null, name: trimmed })
     .eq("id", familyId)
   if (error) throw error
 }
 
+/** The signed-in user's access token, for API routes that require sign-in (D3). */
+export async function getAccessToken(): Promise<string> {
+  const session = await getSession()
+  if (!session) throw new Error("Not authenticated")
+  return session.access_token
+}
+
+/**
+ * D3, D4: uploads to the private bucket through the server, which picks the
+ * family from the sign-in token and saves the path. Returns a short-lived link
+ * for display.
+ */
 export async function uploadChildPhoto(file: File): Promise<string> {
-  const familyId = await getFamilyId()
+  const token = await getAccessToken()
   const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? ""
   const form = new FormData()
   form.append("file", file)
-  form.append("familyId", familyId)
-  const res = await fetch(`${apiBase}/api/upload-photo`, { method: "POST", body: form })
-  const data = await res.json()
-  if (!res.ok || data.error) throw new Error(data.error ?? "Upload failed")
-  return data.url as string
+  const res = await fetch(`${apiBase}/api/upload-photo`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: form,
+  })
+  let data: { path?: string; error?: string } = {}
+  try { data = await res.json() } catch {}
+  if (!res.ok || !data.path) throw new Error(data.error ?? "Photo upload failed. Try again.")
+  const url = await signedAvatarUrl(data.path)
+  if (!url) throw new Error("Photo saved, but it couldn't be shown. Reopen the screen.")
+  return url
 }
 
-export async function saveChildPhotoUrl(url: string): Promise<void> {
-  const familyId = await getFamilyId()
-  const { error } = await getClient()
-    .from("families")
-    .update({ child_photo_url: url })
-    .eq("id", familyId)
-  if (error) throw error
+async function signedAvatarUrl(path: string): Promise<string | null> {
+  const { data, error } = await getClient().storage.from("avatars").createSignedUrl(path, 60 * 60)
+  if (error || !data?.signedUrl) return null
+  return data.signedUrl
 }
 
+/** D4: a short-lived signed link to the family's private photo, or null. */
 export async function fetchChildPhotoUrl(): Promise<string | null> {
   const familyId = await getFamilyId()
   const { data, error } = await getClient()
@@ -188,7 +209,92 @@ export async function fetchChildPhotoUrl(): Promise<string | null> {
     .eq("id", familyId)
     .single()
   if (error) throw error
-  return (data.child_photo_url as string | null) || null
+  const path = avatarPathFromStored(data.child_photo_url as string | null)
+  return path ? signedAvatarUrl(path) : null
+}
+
+/** D5: removes the photo file and clears the field. */
+export async function removeChildPhoto(): Promise<void> {
+  const familyId = await getFamilyId()
+  const { data, error } = await getClient()
+    .from("families")
+    .select("child_photo_url")
+    .eq("id", familyId)
+    .single()
+  if (error) throw error
+  const { data: files } = await getClient().storage.from("avatars").list(familyId)
+  const paths = (files ?? []).map(f => `${familyId}/${f.name}`)
+  const stored = avatarPathFromStored(data.child_photo_url as string | null)
+  if (stored && !paths.includes(stored)) paths.push(stored)
+  if (paths.length) {
+    const { error: removeError } = await getClient().storage.from("avatars").remove(paths)
+    if (removeError) throw removeError
+  }
+  const { error: clearError } = await getClient()
+    .from("families")
+    .update({ child_photo_url: null })
+    .eq("id", familyId)
+  if (clearError) throw clearError
+}
+
+/** D8: the signed-in user's AI consent answer, or null if none is stored. */
+export async function fetchAiConsent(): Promise<ConsentRecord | null> {
+  const session = await getSession()
+  if (!session) throw new Error("Not authenticated")
+  const { data, error } = await getClient()
+    .from("profiles")
+    .select("ai_consent, ai_consent_version, ai_consent_at")
+    .eq("id", session.user.id)
+    .single()
+  if (error) throw error
+  return {
+    choice: (data.ai_consent as ConsentChoice | null) ?? null,
+    version: (data.ai_consent_version as string | null) ?? null,
+    at: (data.ai_consent_at as string | null) ?? null,
+  }
+}
+
+/** D8: stores the answer with the server's time and the version of the text shown. */
+export async function recordAiConsent(choice: ConsentChoice, version: string): Promise<void> {
+  const { error } = await getClient().rpc("record_ai_consent", { p_choice: choice, p_version: version })
+  if (error) throw error
+}
+
+/** D5: onboarding is done when onboarded_at is set, or (before build 6) a name was saved. */
+export async function fetchOnboarded(): Promise<boolean> {
+  const familyId = await getFamilyId()
+  const { data, error } = await getClient()
+    .from("families")
+    .select("onboarded_at, child_name, name")
+    .eq("id", familyId)
+    .single()
+  if (error) throw error
+  return !!data.onboarded_at || !!(data.child_name as string | null)?.trim() || !!(data.name as string | null)?.trim()
+}
+
+export async function markOnboarded(): Promise<void> {
+  const familyId = await getFamilyId()
+  const { error } = await getClient()
+    .from("families")
+    .update({ onboarded_at: new Date().toISOString() })
+    .eq("id", familyId)
+  if (error) throw error
+}
+
+/** D12: deletes the account through the server (it needs the service role). */
+export async function deleteAccount(): Promise<void> {
+  const token = await getAccessToken()
+  const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? ""
+  let res: Response
+  try {
+    res = await fetch(`${apiBase}/api/delete-account`, { method: "POST", headers: { Authorization: `Bearer ${token}` } })
+  } catch {
+    throw new Error("No connection. Nothing was deleted. Try again.")
+  }
+  let data: { error?: string } = {}
+  try { data = await res.json() } catch {}
+  if (!res.ok) throw new Error(data.error ?? "Couldn't delete your account. Try again.")
+  await getClient().auth.signOut().catch(() => {})
 }
 
 export async function fetchAppointmentDate(): Promise<string | null> {

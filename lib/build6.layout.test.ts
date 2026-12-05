@@ -41,7 +41,16 @@ describe("Task 31: zoom locked on every screen", () => {
   it("no input, select or textarea sets an inline font size below 16px", () => {
     for (const f of [...tsxFiles("app"), ...tsxFiles("components")]) {
       const src = read(f)
-      const tags = src.match(/<(input|select|textarea)\b[^>]*?\/?>/gs) ?? []
+      // Take each tag through its closing "/>" (or the closing tag), so arrow
+      // functions inside props (which contain ">") do not cut the tag short.
+      const tags: string[] = []
+      for (const m of src.matchAll(/<(input|select|textarea)\b/g)) {
+        const start = m.index!
+        const selfClose = src.indexOf("/>", start)
+        const closeTag = src.indexOf(`</${m[1]}>`, start)
+        const end = [selfClose, closeTag].filter(i => i > -1).reduce((a, b) => Math.min(a, b), src.length)
+        tags.push(src.slice(start, end))
+      }
       for (const t of tags) {
         const m = t.match(/fontSize:\s*(\d+)/)
         if (m) expect(Number(m[1]), `${f}: ${t.slice(0, 80)}`).toBeGreaterThanOrEqual(16)

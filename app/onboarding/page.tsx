@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation"
 import {
   getSession,
   fetchSchedule,
-  fetchFamilyName,
+  fetchOnboarded,
   fetchDoseState,
   fetchAppointmentDate,
   saveFamilyConfig,
@@ -13,7 +13,6 @@ import {
   saveDoseState,
   saveVisitNumber,
   uploadChildPhoto,
-  saveChildPhotoUrl,
   seedFoodProgress,
 } from "@/lib/supabase"
 import { ParsedSchedule, DoseState } from "@/lib/types"
@@ -49,7 +48,6 @@ export default function OnboardingPage() {
   const [childPhotoUrl, setChildPhotoUrl] = useState<string | null>(null)
   const [photoUploading, setPhotoUploading] = useState(false)
   const photoInputRef = useRef<HTMLInputElement>(null)
-  const [nameError, setNameError] = useState(false)
   const [photoError, setPhotoError] = useState<string | null>(null)
 
   // Schedule (loaded on init)
@@ -79,12 +77,13 @@ export default function OnboardingPage() {
         if (!s) { router.replace("/setup"); return }
         setSchedule(s)
         setPositionEntries(s.treatmentFoods.map(f => ({ foodName: f.name, week: 1, day: 1 })))
-        const [name, apptDate, ds] = await Promise.all([
-          fetchFamilyName().catch(() => null),
+        // D5: "already onboarded" no longer depends on a child name.
+        const [onboarded, apptDate, ds] = await Promise.all([
+          fetchOnboarded().catch(() => false),
           fetchAppointmentDate().catch(() => null),
           fetchDoseState().catch(() => null),
         ])
-        if (name) { router.replace("/daily"); return }
+        if (onboarded) { router.replace("/daily"); return }
         if (apptDate) setAppointmentDate(apptDate)
         if (ds) {
           setExistingDoseState(ds)
@@ -105,7 +104,6 @@ export default function OnboardingPage() {
     setPhotoError(null)
     try {
       const url = await uploadChildPhoto(file)
-      await saveChildPhotoUrl(url)
       setChildPhotoUrl(url)
     } catch (err) {
       setPhotoError(err instanceof Error ? err.message : "Photo upload failed")
@@ -114,8 +112,8 @@ export default function OnboardingPage() {
     }
   }
 
+  // D5: name and photo are optional.
   function handleStep1Continue() {
-    if (!childName.trim()) { setNameError(true); return }
     setStep(2)
   }
 
@@ -258,7 +256,7 @@ export default function OnboardingPage() {
               )}
             </div>
             <div>
-              <p className="text-sm font-semibold text-white">{childName}</p>
+              {childName.trim() && <p className="text-sm font-semibold text-white">{childName}</p>}
               <p className="text-xs" style={{ color: "rgba(255,255,255,0.75)" }}>
                 {positionsInSync
                   ? `Week ${positionEntries[0]?.week ?? 1}, Day ${positionEntries[0]?.day ?? 1}`
@@ -323,25 +321,24 @@ export default function OnboardingPage() {
           {/* Name */}
           <div>
             <p className="text-sm font-medium mb-1" style={{ color: "var(--color-text-primary)" }}>
-              Child&apos;s name
+              Child&apos;s first name (optional)
             </p>
             <input
               type="text"
-              placeholder="e.g. Joshy"
+              placeholder="First name"
+              autoComplete="off"
               value={childName}
-              onChange={e => { setChildName(e.target.value); setNameError(false) }}
+              onChange={e => setChildName(e.target.value)}
               className="w-full px-4 py-3 text-base rounded-xl outline-none"
               style={{
-                border: nameError ? "1.5px solid #dc2626" : "0.5px solid var(--color-primary-border)",
+                border: "0.5px solid var(--color-primary-border)",
                 color: "var(--color-text-primary)",
                 background: "#fff",
               }}
             />
-            {nameError && (
-              <p className="text-sm mt-1" style={{ color: "#dc2626" }}>
-                Child&apos;s name is required.
-              </p>
-            )}
+            <p className="text-xs mt-1" style={{ color: "var(--color-text-secondary)" }}>
+              Only used to label the app. You can leave it blank and change it later in Settings.
+            </p>
           </div>
 
           <button
@@ -451,7 +448,7 @@ export default function OnboardingPage() {
           {/* Summary card */}
           <div className="bg-white rounded-xl overflow-hidden" style={{ border: "0.5px solid var(--color-primary-border)" }}>
             {[
-              { label: "Child", value: childName },
+              { label: "Child", value: childName.trim() || "Not added" },
               {
                 label: "Next appointment",
                 value: appointmentDate
