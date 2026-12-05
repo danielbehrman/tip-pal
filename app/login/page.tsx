@@ -3,9 +3,12 @@
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import Image from "next/image"
+import Link from "next/link"
 import { getSession, getClient } from "@/lib/supabase"
+import { classifySignInError, signInErrorText } from "@/lib/authMessages"
+import { AI_CONSENT_TEXT, AI_CONSENT_VERSION } from "@/lib/consent"
 
-type Mode = "signin" | "signup" | "forgot"
+type Mode = "signin" | "signup" | "forgot" | "check-email"
 
 export default function LoginPage() {
   const router = useRouter()
@@ -15,6 +18,9 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [forgotSent, setForgotSent] = useState(false)
+  const [aiConsent, setAiConsent] = useState(false) // AI consent: unticked by default (D8)
+  const [unconfirmed, setUnconfirmed] = useState(false)
+  const [resendState, setResendState] = useState<"idle" | "sending" | "sent" | "failed">("idle")
 
   useEffect(() => {
     getSession().then((session) => {
@@ -27,15 +33,26 @@ export default function LoginPage() {
     setMode(next)
     setError(null)
     setForgotSent(false)
+    setUnconfirmed(false)
+    setResendState("idle")
+  }
+
+  async function handleResend() {
+    setResendState("sending")
+    const { error } = await getClient().auth.resend({ type: "signup", email })
+    setResendState(error ? "failed" : "sent")
   }
 
   async function handleSignIn(e: React.FormEvent) {
     e.preventDefault()
     setLoading(true)
     setError(null)
+    setUnconfirmed(false)
     const { error } = await getClient().auth.signInWithPassword({ email, password })
     if (error) {
-      setError("Incorrect email or password")
+      const problem = classifySignInError(error)
+      setUnconfirmed(problem === "unconfirmed")
+      setError(signInErrorText(problem))
       setLoading(false)
       return
     }
@@ -47,13 +64,20 @@ export default function LoginPage() {
     e.preventDefault()
     setLoading(true)
     setError(null)
-    const { error } = await getClient().auth.signUp({ email, password })
+    // D8: the sign-up answer travels as metadata; the new-user trigger stores it with the server time.
+    const { data, error } = await getClient().auth.signUp({
+      email,
+      password,
+      options: { data: { ai_consent: aiConsent ? "granted" : "declined", ai_consent_version: AI_CONSENT_VERSION } },
+    })
     if (error) {
       setError(error.message)
       setLoading(false)
       return
     }
     setLoading(false)
+    // Task 34: with email confirmation on there is no session yet, so say so instead of opening setup.
+    if (!data.session) { setMode("check-email"); return }
     router.replace("/setup")
   }
 
@@ -120,7 +144,21 @@ export default function LoginPage() {
               style={{ border: "0.5px solid var(--color-primary-border)", background: "#fff", color: "var(--color-text-primary)" }}
             />
             {error && (
-              <p className="text-sm" style={{ color: "#dc2626" }}>{error}</p>
+              <p className="text-sm" role="alert" style={{ color: "#dc2626" }}>{error}</p>
+            )}
+            {unconfirmed && (
+              <button
+                type="button"
+                onClick={handleResend}
+                disabled={resendState === "sending" || resendState === "sent"}
+                className="text-sm text-left font-medium disabled:opacity-60"
+                style={{ color: "var(--color-primary-mid)", minHeight: 44 }}
+              >
+                {resendState === "sent" ? "Link sent. Check your email."
+                  : resendState === "sending" ? "Sending…"
+                  : resendState === "failed" ? "Couldn't send. Tap to try again."
+                  : "Send the link again"}
+              </button>
             )}
             <button
               type="submit"
@@ -175,6 +213,19 @@ export default function LoginPage() {
               className="w-full px-4 py-3 text-base rounded-xl outline-none"
               style={{ border: "0.5px solid var(--color-primary-border)", background: "#fff", color: "var(--color-text-primary)" }}
             />
+            <label className="flex items-start gap-3 text-sm" style={{ color: "var(--color-text-primary)" }}>
+              <input
+                type="checkbox"
+                checked={aiConsent}
+                onChange={e => setAiConsent(e.target.checked)}
+                className="mt-0.5 shrink-0"
+                style={{ width: 22, height: 22 }}
+              />
+              <span>
+                <span className="font-semibold">Optional: use AI to read my plan.</span>{" "}
+                {AI_CONSENT_TEXT}
+              </span>
+            </label>
             {error && (
               <p className="text-sm" style={{ color: "#dc2626" }}>{error}</p>
             )}
@@ -195,6 +246,35 @@ export default function LoginPage() {
               Already have an account? Sign in
             </button>
           </form>
+        )}
+
+        {/* Task 34: sign-up done, email confirmation pending */}
+        {mode === "check-email" && (
+          <div className="flex flex-col gap-4">
+            <p className="text-base font-semibold" style={{ color: "var(--color-text-primary)" }}>
+              Check your email
+            </p>
+            <p className="text-sm" style={{ color: "var(--color-text-secondary)" }}>
+              We sent a link to {email}. Open it to confirm your address, then sign in here.
+            </p>
+            <button
+              type="button"
+              onClick={handleResend}
+              disabled={resendState === "sending" || resendState === "sent"}
+              className="text-sm text-left font-medium disabled:opacity-60"
+              style={{ color: "var(--color-primary-mid)", minHeight: 44 }}
+            >
+              {resendState === "sent" ? "Link sent again." : resendState === "failed" ? "Couldn't send. Tap to try again." : "Send the link again"}
+            </button>
+            <button
+              type="button"
+              className="w-full py-4 rounded-xl text-base font-semibold text-white"
+              style={{ background: "var(--color-primary-mid)" }}
+              onClick={() => switchMode("signin")}
+            >
+              Back to sign in
+            </button>
+          </div>
         )}
 
         {/* Forgot password */}
@@ -250,6 +330,13 @@ export default function LoginPage() {
         >
           Tip Pal is not a medical device and is not affiliated with the Food Allergy Institute or the Tolerance Induction Program. Always follow your provider&apos;s instructions.
         </p>
+        <Link
+          href="/privacy"
+          className="text-xs text-center underline"
+          style={{ color: "var(--color-text-secondary)" }}
+        >
+          Privacy policy
+        </Link>
       </div>
     </div>
   )
