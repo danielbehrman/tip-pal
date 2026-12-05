@@ -4,7 +4,7 @@
 Tip Pal — a daily dosing assistant for families in food allergy tolerance induction programs.
 
 ## Current Status
-Phase: Phase 4 — Build 6 Beta (Slice 2a plus Tasks 31 to 44: visit load-failure fix, zoom lock, sign-out, unverified email, login scroll, privacy D1 to D14). Built test-first on local main, Reviewer and QA passed (514 tests, typecheck, production web build, migration 40/40 in PGlite). Production web still on 5cedd5a; local main 29 commits ahead of origin, not pushed. Migration `20261205_privacy_hardening.sql` written and tested away from production, NOT applied.
+Phase: Phase 4 — Build 6 Beta (Slice 2a plus Tasks 31 to 44: visit load-failure fix, zoom lock, sign-out, unverified email, login scroll, privacy D1 to D14). Built test-first on local main, Reviewer and QA passed (514 tests, typecheck, production web build, migration 40/40 in PGlite). Production web still on 5cedd5a; local main 31 commits ahead of origin (including this status commit), not pushed. Migration `20261205_privacy_hardening.sql` written and tested away from production, NOT applied.
 Mode: Active Build
 Last Updated: 2026-12-05
 Blocker: Project Owner UI sign-off (Tasks 28, 29, 31, 33, 34, 35, 39, 40, 41, 42, 43, 44), then the go to apply the migration and push main. Privacy hole live in production until the migration is applied: anyone with the app's public key can read every family and dose log.
