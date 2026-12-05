@@ -4,11 +4,11 @@
 Tip Pal — a daily dosing assistant for families in food allergy tolerance induction programs.
 
 ## Current Status
-Phase: Phase 4 — Engagement — Weekly Maintenance Foods tracker. Production on main 5cedd5a. iOS build 5 (c141c13, local main, not pushed) installed from TestFlight and launching on Project Owner's iPhone 2026-12-04; the build 4 launch crash is resolved. Two bugs found on build 5 (Bug A visit number, Bug B groups split across sections), logged in Carry Forward. Slice 2a spec and plan (Tasks 24 to 30) drafted, not built.
-Mode: Dogfooding
-Last Updated: 2026-12-04
-Blocker: Slice 2a waits for Project Owner's go and decisions DA1, DA2, DB1, DB2, DB4.
-Next Action: Project Owner reviews the Slice 2a spec and plan (`docs/superpowers/specs/2026-12-04-upcoming-visit-and-group-sections-design.md`, `plans/PHASE-4-WEEKLY-FOODS.md` Tasks 24 to 30) and gives go; then Slice 2a, then Slice 2, ship together as build 6. Workaround until then: edit or delete Jammy in Settings → Food groups, and set the visit number in Settings by hand.
+Phase: Phase 4 — Engagement — Slice 2a (Bugs A and B: upcoming visit number, groups split across sections). Tasks 24 to 29 built test-first on local main (128ae16..4416f88), Reviewer and QA passed (414 tests, typecheck, production web build). Production still on 5cedd5a; local main 13 commits ahead of origin, not pushed. Build 5 (c141c13) is not on origin/main.
+Mode: Active Build
+Last Updated: 2026-12-05
+Blocker: Project Owner UI sign-off for Tasks 28 and 29, then Project Owner go to push main.
+Next Action: Project Owner signs off the UI; after the push go, wait for the production deploy, bump to build 6, run build:native and the build checks, open Xcode; Project Owner archives and uploads build 6. Then the on-phone check stops at the Re-parse review screen (never Confirm). Slice 2 follows as build 7.
 
 ## Product Goal
 Publish on Apple App Store and Google Play. Open source the repo for self-hosting. Optional donation model via milestone email — no subscription, no paywall. Differentiate from Tolerance Tracker 2 on: AI-powered schedule parsing, open source, and free.
@@ -999,7 +999,7 @@ Key spec: TBD — depends on Capacitor wrapper from Phase 3.
     - Criterion 18 extended: `parseCadenceText` also recognizes "N x weekly", "N times weekly", "N/wk", "N days a week" and "N days per week" (N 1 to 7) as target N. Unrecognized headers are still flagged. ("Up to N" keeps its existing forms only.)
     - Known limitation (accepted): the New Cycle review does not flag a weekly food whose target changed between plans (no CHANGED badge for cadence).
     - Accepted: Edit Foods shows "Up to N" and "Days 1, 4" foods with a blank Times per week field. Saving without touching such a food keeps its stored cadence; typing into the field replaces it, and an edit is persisted only on Save (tests in `lib/editFoods.cadence.test.ts`).
-  - **Slice 2a, Bugs A and B (Project Owner, 2026-12-04; spec `docs/superpowers/specs/2026-12-04-upcoming-visit-and-group-sections-design.md`; plan Tasks 24 to 30; not built, awaiting go):**
+  - **Slice 2a, Bugs A and B (Project Owner, 2026-12-04; spec `docs/superpowers/specs/2026-12-04-upcoming-visit-and-group-sections-design.md`; plan Tasks 24 to 30; built 2026-12-05, Reviewer and QA passed, awaiting UI sign-off):**
     27. NEW 2026-12-04. The visit number is a text field in Settings next to the appointment date. Default: the number from the parsed notes if present; otherwise the previous cycle's number plus one (numeric values only); otherwise blank. Free text is accepted (Tolerance Visit N, Remission Visit N, Annual Remission Visits). Every label says it is the upcoming visit.
     28. NEW 2026-12-04. On Re-parse and New Cycle, a group is kept only if every member is still present and all are in the same section; otherwise it is deleted and the review screen says so ("group X was removed because its foods are now in different sections; recreate it if you want it").
     29. NEW 2026-12-04. A group whose members span daily and weekly never renders in two sections. Past days are unaffected (dose_log snapshots).
