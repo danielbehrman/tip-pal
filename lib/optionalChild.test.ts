@@ -85,3 +85,15 @@ describe("Today: onboarding without a name, consent re-prompt, privacy link", ()
     expect(daily).toMatch(/<Link href="\/privacy"/)
   })
 })
+
+describe("D14: the iOS photo picker cannot crash on permissions", () => {
+  const plist = read("ios/App/App/Info.plist")
+  it.each(["NSCameraUsageDescription", "NSPhotoLibraryUsageDescription"])("%s is set with a real explanation", key => {
+    const m = plist.match(new RegExp(`<key>${key}</key>\\s*<string>([^<]+)</string>`))
+    expect(m).not.toBeNull()
+    expect(m![1].length).toBeGreaterThan(20)
+  })
+  it("a failed upload clears the picker so the same photo can be chosen again", () => {
+    expect(read("app/settings/page.tsx")).toMatch(/e\.target\.value = ""/)
+  })
+})

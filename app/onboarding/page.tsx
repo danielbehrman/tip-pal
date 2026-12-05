@@ -109,6 +109,7 @@ export default function OnboardingPage() {
       setPhotoError(err instanceof Error ? err.message : "Photo upload failed")
     } finally {
       setPhotoUploading(false)
+      e.target.value = ""
     }
   }
 
