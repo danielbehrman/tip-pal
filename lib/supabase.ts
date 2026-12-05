@@ -481,11 +481,43 @@ export async function saveVisitNumber(visitNumber: string | null): Promise<void>
   if (error) throw error
 }
 
+/**
+ * The families row written when a cycle is archived (Re-parse and New Cycle).
+ * Pure, so tests can pin exactly which columns change. `foodGroups` null
+ * leaves food_groups untouched; an array (possibly empty) replaces it.
+ */
+export function buildCycleFamiliesUpdate(
+  previousCycles: object[],
+  visitNumber: string | null,
+  newAppointmentDate: string | null,
+  foodGroups: FoodGroup[] | null
+): Record<string, unknown> {
+  // A new cycle means the old cycle's reaction-ramp exceptions no longer
+  // apply (silent, same as the treatment_food_progress/dose_state resets).
+  const clearedRamp: ReactionRamp = {
+    active: false,
+    startedAt: "",
+    rampDay: 0,
+    startedAtWeek: 0,
+    startedAtDay: 0,
+    treatmentFoods: [],
+    maintenanceFoods: [],
+  }
+  return {
+    previous_cycles: previousCycles,
+    visit_number: visitNumber,
+    next_appointment_date: newAppointmentDate,
+    reaction_ramp: clearedRamp,
+    ...(foodGroups ? { food_groups: foodGroups } : {}),
+  }
+}
+
 export async function archiveAndStartNewCycle(
   currentSchedule: ParsedSchedule | null,
   newSchedule: ParsedSchedule,
   visitNumber: string | null,
-  newAppointmentDate: string | null
+  newAppointmentDate: string | null,
+  foodGroups: FoodGroup[] | null
 ): Promise<void> {
   const familyId = await getFamilyId()
 
@@ -503,27 +535,11 @@ export async function archiveAndStartNewCycle(
     : null
   const newCycles = archivedEntry ? [...existingCycles, archivedEntry] : existingCycles
 
-  // 2. Update families: archive, visit number, appointment date, and clear
-  // any active reaction ramp — a new cycle means the old cycle's exceptions
-  // no longer apply (silent, same as the treatment_food_progress/dose_state
-  // resets below).
-  const clearedRamp: ReactionRamp = {
-    active: false,
-    startedAt: "",
-    rampDay: 0,
-    startedAtWeek: 0,
-    startedAtDay: 0,
-    treatmentFoods: [],
-    maintenanceFoods: [],
-  }
+  // 2. Update families: archive, upcoming visit, appointment date, pruned
+  // food groups (Slice 2a), and clear any active reaction ramp.
   const { error: familyUpdateError } = await getClient()
     .from("families")
-    .update({
-      previous_cycles: newCycles,
-      visit_number: visitNumber,
-      next_appointment_date: newAppointmentDate,
-      reaction_ramp: clearedRamp,
-    })
+    .update(buildCycleFamiliesUpdate(newCycles, visitNumber, newAppointmentDate, foodGroups))
     .eq("id", familyId)
   if (familyUpdateError) throw familyUpdateError
 
