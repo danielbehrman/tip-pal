@@ -62,5 +62,19 @@ No push, no merge to origin, no production database or storage changes, no deplo
 - Task 43: Delete Account UI. Files: `app/settings/page.tsx`, `lib/supabase.ts`.
 - Task 44: privacy page, links, D14, Info.plist. Files: `app/privacy/page.tsx`, `app/login/page.tsx`, `components/DailyView.tsx`, `app/onboarding/page.tsx`, `package.json`, `ios/App/App/Info.plist`.
 
-## Release order
-See the final report in BRIEF.md Current Status.
+## Release order (each step needs the Project Owner's go)
+1. Project Owner UI sign-off.
+2. Apply `supabase/migrations/20261205_privacy_hardening.sql` to production (it runs in one transaction). Verify read-only: the anon policies are gone, profiles.family_id is not updatable, the avatars bucket is private, `record_ai_consent` exists.
+3. Push main. Vercel deploys the web app and the new API routes.
+4. Confirm the production deploy is READY on the pushed commit. Smoke test on the test account only: sign in, consent sheet on Today, paste preview and Send, photo add and remove, Delete Account on a throwaway account.
+5. Bump CURRENT_PROJECT_VERSION to 6, `npm run build:native`, build checks, open Xcode. Project Owner archives and uploads.
+6. Optional later: enable leaked-password protection in Supabase Auth (security advisor).
+
+Rollback: `supabase/rollback/20261205_privacy_hardening_revert.sql` (reopens the holes; last resort).
+
+## Build 5 during the release (from step 2 until build 6 is installed)
+- Parse (setup, New Cycle, Re-parse) fails with "Sign in required" from step 3: build 5 sends no sign-in token.
+- Photo upload fails from step 3 for the same reason.
+- The child photo shows as a broken image from step 2: the bucket is private and build 5 uses the public link. Between steps 2 and 3, the web app shows the same.
+- Everything else keeps working: Today, checks, History, Settings, reminders. Reads and writes all happen as the signed-in user, which the migration keeps.
+- Option if the broken photo matters: run the bucket statements (D4 block) as a separate step after build 6 is installed, accepting public photos until then.

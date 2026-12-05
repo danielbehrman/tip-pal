@@ -4,11 +4,11 @@
 Tip Pal — a daily dosing assistant for families in food allergy tolerance induction programs.
 
 ## Current Status
-Phase: Phase 4 — Engagement — Slice 2a (Bugs A and B: upcoming visit number, groups split across sections). Tasks 24 to 29 built test-first on local main (128ae16..4416f88), Reviewer and QA passed (414 tests, typecheck, production web build). Production still on 5cedd5a; local main 13 commits ahead of origin, not pushed. Build 5 (c141c13) is not on origin/main.
+Phase: Phase 4 — Build 6 Beta (Slice 2a plus Tasks 31 to 44: visit load-failure fix, zoom lock, sign-out, unverified email, login scroll, privacy D1 to D14). Built test-first on local main, Reviewer and QA passed (514 tests, typecheck, production web build, migration 40/40 in PGlite). Production web still on 5cedd5a; local main 29 commits ahead of origin, not pushed. Migration `20261205_privacy_hardening.sql` written and tested away from production, NOT applied.
 Mode: Active Build
 Last Updated: 2026-12-05
-Blocker: Project Owner UI sign-off for Tasks 28 and 29, then Project Owner go to push main.
-Next Action: Project Owner signs off the UI; after the push go, wait for the production deploy, bump to build 6, run build:native and the build checks, open Xcode; Project Owner archives and uploads build 6. Then the on-phone check stops at the Re-parse review screen (never Confirm). Slice 2 follows as build 7.
+Blocker: Project Owner UI sign-off (Tasks 28, 29, 31, 33, 34, 35, 39, 40, 41, 42, 43, 44), then the go to apply the migration and push main. Privacy hole live in production until the migration is applied: anyone with the app's public key can read every family and dose log.
+Next Action: on the Project Owner's go, follow the release order in `plans/BUILD-6-BETA.md`: apply the migration, verify, push main, wait for the production deploy, smoke test on the test account, bump to build 6, build:native and checks, open Xcode; Project Owner archives and uploads.
 
 ## Product Goal
 Publish on Apple App Store and Google Play. Open source the repo for self-hosting. Optional donation model via milestone email — no subscription, no paywall. Differentiate from Tolerance Tracker 2 on: AI-powered schedule parsing, open source, and free.
