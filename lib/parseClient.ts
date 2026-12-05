@@ -2,6 +2,10 @@
 // previewed text with the user's sign-in token, and keeps nothing.
 import type { ParsedSchedule } from "./types"
 
+// D11: shown above the paste box.
+export const PASTE_INSTRUCTIONS =
+  "Paste only the food, medication and next-visit parts of your plan. Leave out names, dates of birth, record numbers, addresses and provider details."
+
 export interface ParseRequest {
   url: string
   init: RequestInit

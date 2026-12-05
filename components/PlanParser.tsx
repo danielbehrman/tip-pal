@@ -3,7 +3,7 @@
 import { useState } from "react"
 import ConfirmSheet from "@/components/ui/ConfirmSheet"
 import { filterPlanText } from "@/lib/planFilter"
-import { sendParse } from "@/lib/parseClient"
+import { sendParse, PASTE_INSTRUCTIONS } from "@/lib/parseClient"
 import { getAccessToken, fetchAiConsent, recordAiConsent } from "@/lib/supabase"
 import { AI_CONSENT_TEXT, AI_CONSENT_TITLE, AI_CONSENT_VERSION, consentAllowsParse } from "@/lib/consent"
 import type { ParsedSchedule } from "@/lib/types"
@@ -22,9 +22,6 @@ interface PlanParserProps {
   onManual: () => void
   manualLabel?: string
 }
-
-export const PASTE_INSTRUCTIONS =
-  "Paste only the food, medication and next-visit parts of your plan. Leave out names, dates of birth, record numbers, addresses and provider details."
 
 export default function PlanParser({ heading, knownNames, onParsed, onManual, manualLabel = "Enter foods by hand instead" }: PlanParserProps) {
   const [step, setStep] = useState<Step>("paste")

@@ -9,6 +9,7 @@ import {
   fetchFliesToAppointments,
   fetchFoodGroups,
   fetchVisitNumber,
+  fetchFamilyName,
   archiveAndStartNewCycle,
   getSession,
   seedFoodProgress,
@@ -20,6 +21,7 @@ import { getVisitIndex, calculateBufferFromProgress, getGlobalPosition, cycleSta
 import FoodPositionStepper, { FoodPositionEntry } from "@/components/FoodPositionStepper"
 import { resolveUpcomingVisit, formatVisit } from "@/lib/visitNumber"
 import { pruneGroups, groupRemovalMessage } from "@/lib/groups"
+import PlanParser from "@/components/PlanParser"
 
 type View = "confirm" | "paste" | "loading" | "review" | "confirming" | "position" | "success" | "error"
 
@@ -63,7 +65,7 @@ function DiffBadge({ kind, detail }: { kind: "new" | "updated" | "removed" | "ke
 export default function NewCycleFlow({ variant }: { variant: "new-cycle" | "re-parse" }) {
   const router = useRouter()
   const [view, setView] = useState<View>("confirm")
-  const [rawText, setRawText] = useState("")
+  const [knownNames, setKnownNames] = useState<string[]>([])
   const [currentSchedule, setCurrentSchedule] = useState<ParsedSchedule | null>(null)
   const [parsedSchedule, setParsedSchedule] = useState<ParsedSchedule | null>(null)
   const [appointmentDate, setAppointmentDate] = useState("")
@@ -85,13 +87,15 @@ export default function NewCycleFlow({ variant }: { variant: "new-cycle" | "re-p
     async function init() {
       const session = await getSession()
       if (!session) { router.replace("/login"); return }
-      const [s, photo, flies, visit, groups] = await Promise.all([
+      const [s, photo, flies, visit, groups, name] = await Promise.all([
         fetchSchedule().catch(() => null),
         fetchChildPhotoUrl().catch(() => null),
         fetchFliesToAppointments().catch(() => false),
         fetchVisitNumber().then(v => ({ ok: true as const, v }), () => ({ ok: false as const })),
         fetchFoodGroups().catch(() => null),
+        fetchFamilyName().catch(() => null),
       ])
+      setKnownNames(name ? [name] : [])
       setCurrentSchedule(s)
       setPreviousVisit(visit.ok ? visit.v : null)
       setVisitLoadFailed(!visit.ok)
@@ -109,28 +113,11 @@ export default function NewCycleFlow({ variant }: { variant: "new-cycle" | "re-p
     return () => clearTimeout(id)
   }, [view])
 
-  async function handleSubmit() {
-    setView("loading")
-    try {
-      const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? ""
-      const res = await fetch(`${apiBase}/api/parse-schedule`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: rawText }),
-      })
-      const data = await res.json()
-      if (!res.ok || data.error) {
-        setError(data.error ?? "Unknown error")
-        setView("error")
-        return
-      }
-      setParsedSchedule(data.schedule)
-      setAppointmentDate(data.schedule.appointmentDate ?? "")
-      setView("review")
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Network error")
-      setView("error")
-    }
+  // D6, D7, D8: PlanParser filters, previews and sends; this receives the result.
+  function handleParsed(schedule: ParsedSchedule) {
+    setParsedSchedule(schedule)
+    setAppointmentDate(schedule.appointmentDate ?? "")
+    setView("review")
   }
 
   // Slice 2a: one rule for Re-parse and New Cycle (both reset the cycle).
@@ -307,45 +294,15 @@ export default function NewCycleFlow({ variant }: { variant: "new-cycle" | "re-p
         </div>
       )}
 
-      {/* Step 2: Paste + loading */}
-      {(view === "paste" || view === "loading") && (
-        <div className="px-4 pt-6 pb-24 flex flex-col gap-4">
-          <div>
-            <p className="text-sm font-medium mb-1" style={{ color: "var(--color-text-primary)" }}>
-              Paste your new dosing plan
-            </p>
-            <p className="text-xs mb-3" style={{ color: "var(--color-text-secondary)" }}>
-              Personal information is stripped before processing and never stored.
-            </p>
-            <textarea
-              className="w-full p-4 rounded-xl text-base resize-none outline-none"
-              style={{
-                minHeight: 200,
-                border: "0.5px solid var(--color-primary-border)",
-                color: "var(--color-text-primary)",
-                background: "#fff",
-              }}
-              placeholder="Paste dosing schedule notes here…"
-              value={rawText}
-              onChange={e => setRawText(e.target.value)}
-              disabled={view === "loading"}
-            />
-          </div>
-          {view === "loading" ? (
-            <p className="text-center text-sm py-3" style={{ color: "var(--color-text-secondary)" }}>
-              Parsing new dosing plan…
-            </p>
-          ) : (
-            <button
-              className="w-full py-4 rounded-xl text-base font-semibold text-white disabled:opacity-40"
-              style={{ background: "var(--color-primary-mid)" }}
-              onClick={handleSubmit}
-              disabled={rawText.trim() === ""}
-            >
-              Parse new dosing plan
-            </button>
-          )}
-        </div>
+      {/* Step 2: Paste, preview and send (D6, D7, D8, D11) */}
+      {view === "paste" && (
+        <PlanParser
+          heading="Paste your new dosing plan"
+          knownNames={knownNames}
+          onParsed={handleParsed}
+          onManual={() => router.push("/edit-foods")}
+          manualLabel="Edit foods by hand instead"
+        />
       )}
 
       {/* Step 3: Review */}
