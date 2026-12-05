@@ -488,7 +488,8 @@ export async function saveVisitNumber(visitNumber: string | null): Promise<void>
  */
 export function buildCycleFamiliesUpdate(
   previousCycles: object[],
-  visitNumber: string | null,
+  // undefined: leave visit_number as it is (the stored visit could not be read).
+  visitNumber: string | null | undefined,
   newAppointmentDate: string | null,
   foodGroups: FoodGroup[] | null
 ): Record<string, unknown> {
@@ -505,7 +506,7 @@ export function buildCycleFamiliesUpdate(
   }
   return {
     previous_cycles: previousCycles,
-    visit_number: visitNumber,
+    ...(visitNumber !== undefined ? { visit_number: visitNumber } : {}),
     next_appointment_date: newAppointmentDate,
     reaction_ramp: clearedRamp,
     ...(foodGroups ? { food_groups: foodGroups } : {}),
@@ -515,7 +516,7 @@ export function buildCycleFamiliesUpdate(
 export async function archiveAndStartNewCycle(
   currentSchedule: ParsedSchedule | null,
   newSchedule: ParsedSchedule,
-  visitNumber: string | null,
+  visitNumber: string | null | undefined,
   newAppointmentDate: string | null,
   foodGroups: FoodGroup[] | null
 ): Promise<void> {

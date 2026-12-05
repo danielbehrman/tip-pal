@@ -32,3 +32,20 @@ describe("cycle families update (Slice 2a Task 27)", () => {
     expect(fn.match(/\.from\("(\w+)"\)/g)).toEqual(['.from("families")', '.from("families")', '.from("schedules")', '.from("dose_state")'])
   })
 })
+
+describe("visit load failure leaves visit_number unchanged (build 6)", () => {
+  it("undefined visit means no visit_number key at all", () => {
+    const u = buildCycleFamiliesUpdate([], undefined, null, null)
+    expect("visit_number" in u).toBe(false)
+  })
+  it("null still clears it on purpose, and a value still writes", () => {
+    expect(buildCycleFamiliesUpdate([], null, null, null).visit_number).toBeNull()
+    expect(buildCycleFamiliesUpdate([], "12", null, null).visit_number).toBe("12")
+  })
+  it("NewCycleFlow tracks a failed visit load and passes undefined on confirm", () => {
+    const src = readFileSync(join(__dirname, "..", "components", "NewCycleFlow.tsx"), "utf8")
+    expect(src).toMatch(/fetchVisitNumber\(\)\.then\(v => \(\{ ok: true as const, v \}\), \(\) => \(\{ ok: false as const \}\)\)/)
+    expect(src).toMatch(/visitLoadFailed \? undefined : \(upcoming\?\.value \?\? null\)/)
+    expect(src).toContain("Couldn't load the current visit. It stays as it is; change it in Settings.")
+  })
+})

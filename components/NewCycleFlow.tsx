@@ -78,6 +78,8 @@ export default function NewCycleFlow({ variant }: { variant: "new-cycle" | "re-p
   // storedGroups null means they could not be loaded, so confirm leaves them alone.
   const [previousVisit, setPreviousVisit] = useState<string | null>(null)
   const [storedGroups, setStoredGroups] = useState<FoodGroup[] | null>(null)
+  // Build 6: if the stored visit could not be read, Confirm leaves visit_number unchanged.
+  const [visitLoadFailed, setVisitLoadFailed] = useState(false)
 
   useEffect(() => {
     async function init() {
@@ -87,11 +89,12 @@ export default function NewCycleFlow({ variant }: { variant: "new-cycle" | "re-p
         fetchSchedule().catch(() => null),
         fetchChildPhotoUrl().catch(() => null),
         fetchFliesToAppointments().catch(() => false),
-        fetchVisitNumber().catch(() => null),
+        fetchVisitNumber().then(v => ({ ok: true as const, v }), () => ({ ok: false as const })),
         fetchFoodGroups().catch(() => null),
       ])
       setCurrentSchedule(s)
-      setPreviousVisit(visit)
+      setPreviousVisit(visit.ok ? visit.v : null)
+      setVisitLoadFailed(!visit.ok)
       setStoredGroups(groups)
       setChildPhotoUrl(photo)
       setFliesToAppointments(flies)
@@ -131,7 +134,7 @@ export default function NewCycleFlow({ variant }: { variant: "new-cycle" | "re-p
   }
 
   // Slice 2a: one rule for Re-parse and New Cycle (both reset the cycle).
-  const upcoming = parsedSchedule ? resolveUpcomingVisit(parsedSchedule.nextVisitNumber, previousVisit) : null
+  const upcoming = parsedSchedule && !visitLoadFailed ? resolveUpcomingVisit(parsedSchedule.nextVisitNumber, previousVisit) : null
   const groupPrune = parsedSchedule && storedGroups ? pruneGroups(storedGroups, parsedSchedule) : null
 
   async function handleConfirm() {
@@ -141,7 +144,7 @@ export default function NewCycleFlow({ variant }: { variant: "new-cycle" | "re-p
       await archiveAndStartNewCycle(
         currentSchedule,
         parsedSchedule,
-        upcoming?.value ?? null,
+        visitLoadFailed ? undefined : (upcoming?.value ?? null),
         appointmentDate || null,
         groupPrune ? groupPrune.kept : null
       )
@@ -350,8 +353,9 @@ export default function NewCycleFlow({ variant }: { variant: "new-cycle" | "re-p
         const cur = currentSchedule
 
         // Upcoming visit (Slice 2a): value plus where it came from
-        const upcomingText = upcoming?.value ? formatVisit(upcoming.value) : "Not set"
+        const upcomingText = visitLoadFailed ? "Unchanged" : upcoming?.value ? formatVisit(upcoming.value) : "Not set"
         const upcomingSource =
+          visitLoadFailed ? "Couldn't load the current visit. It stays as it is; change it in Settings." :
           upcoming?.source === "notes" ? "From the notes" :
           upcoming?.source === "suggested" ? "Suggested: last visit plus one. Change it in Settings." :
           "Enter it in Settings, next to the appointment date."
