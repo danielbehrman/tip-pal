@@ -10,6 +10,7 @@ import EveningSection from "./EveningSection"
 import DayEditor from "./DayEditor"
 import { DoseLogDay } from "@/lib/types"
 import Link from "next/link"
+import { formatVisit, upcomingVisitLabel } from "@/lib/visitNumber"
 
 interface DailyViewProps {
   schedule: ParsedSchedule
@@ -270,7 +271,7 @@ export default function DailyView({
               </p>
             )}
             <p className="font-semibold text-white" style={{ fontSize: 15 }}>
-              {visitNumber ? `Visit ${visitNumber} · ` : ""}Week {treatmentAnchor.week}, Day {treatmentAnchor.day}
+              {upcomingVisitLabel(visitNumber) ? `${upcomingVisitLabel(visitNumber)} · ` : ""}Week {treatmentAnchor.week}, Day {treatmentAnchor.day}
             </p>
             {daysToAppt !== null && (
               <span
@@ -453,7 +454,7 @@ export default function DailyView({
           >
             <div>
               <p className="text-base font-semibold" style={{ color: "#1a5276" }}>
-                {visitNumber ? `Today is Visit ${visitNumber}.` : "Today is your appointment."}
+                {visitNumber?.trim() ? `Today is ${formatVisit(visitNumber)}.` : "Today is your appointment."}
               </p>
               <p className="text-sm mt-1" style={{ color: "#2980b9" }}>
                 When you&apos;re ready, start your new food cycle to load your updated schedule.

@@ -417,6 +417,19 @@ export default function SettingsPage() {
               />
             </div>
             <RowDivider />
+            {/* Upcoming visit (Slice 2a): free text, the correction path after a Re-parse or New Cycle */}
+            <div className="flex items-center justify-between px-4 py-3">
+              <span className="text-sm" style={{ color: "var(--color-text-primary)" }}>Upcoming visit</span>
+              <input
+                type="text"
+                value={visitNumber}
+                onChange={e => setVisitNumber(e.target.value)}
+                placeholder="e.g. 12 or Tolerance Visit 1"
+                className="text-sm bg-transparent text-right outline-none border-none w-44"
+                style={{ color: "var(--color-text-secondary)" }}
+              />
+            </div>
+            <RowDivider />
             {/* Travel day */}
             <div className="px-4 py-3">
               <TravelDayToggle
@@ -511,18 +524,6 @@ export default function SettingsPage() {
                 return fp.week === globalPos.week && fp.day === globalPos.day
               }}
             />
-            {/* Visit number */}
-            <div className="flex items-center justify-between px-4 py-3">
-              <span className="text-sm" style={{ color: "var(--color-text-primary)" }}>Visit number</span>
-              <input
-                type="text"
-                value={visitNumber}
-                onChange={e => setVisitNumber(e.target.value)}
-                placeholder="e.g. 8"
-                className="text-sm bg-transparent text-right outline-none border-none w-28"
-                style={{ color: "var(--color-text-secondary)" }}
-              />
-            </div>
             {schedule && (
               <>
                 <RowDivider />

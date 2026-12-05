@@ -2,11 +2,13 @@
 
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
-import { ParsedSchedule } from "@/lib/types"
+import { FoodGroup, ParsedSchedule } from "@/lib/types"
 import {
   fetchSchedule,
   fetchChildPhotoUrl,
   fetchFliesToAppointments,
+  fetchFoodGroups,
+  fetchVisitNumber,
   archiveAndStartNewCycle,
   getSession,
   seedFoodProgress,
@@ -16,6 +18,8 @@ import {
 } from "@/lib/supabase"
 import { getVisitIndex, calculateBufferFromProgress, getGlobalPosition, cycleStartDateForPosition } from "@/lib/schedule"
 import FoodPositionStepper, { FoodPositionEntry } from "@/components/FoodPositionStepper"
+import { resolveUpcomingVisit, formatVisit } from "@/lib/visitNumber"
+import { pruneGroups, groupRemovalMessage } from "@/lib/groups"
 
 type View = "confirm" | "paste" | "loading" | "review" | "confirming" | "position" | "success" | "error"
 
@@ -70,17 +74,25 @@ export default function NewCycleFlow({ variant }: { variant: "new-cycle" | "re-p
   const [positionEntries, setPositionEntries] = useState<FoodPositionEntry[]>([])
   const [positionSaving, setPositionSaving] = useState(false)
   const [positionError, setPositionError] = useState<string | null>(null)
+  // Slice 2a: the stored upcoming visit and groups, read before the reset.
+  // storedGroups null means they could not be loaded, so confirm leaves them alone.
+  const [previousVisit, setPreviousVisit] = useState<string | null>(null)
+  const [storedGroups, setStoredGroups] = useState<FoodGroup[] | null>(null)
 
   useEffect(() => {
     async function init() {
       const session = await getSession()
       if (!session) { router.replace("/login"); return }
-      const [s, photo, flies] = await Promise.all([
+      const [s, photo, flies, visit, groups] = await Promise.all([
         fetchSchedule().catch(() => null),
         fetchChildPhotoUrl().catch(() => null),
         fetchFliesToAppointments().catch(() => false),
+        fetchVisitNumber().catch(() => null),
+        fetchFoodGroups().catch(() => null),
       ])
       setCurrentSchedule(s)
+      setPreviousVisit(visit)
+      setStoredGroups(groups)
       setChildPhotoUrl(photo)
       setFliesToAppointments(flies)
     }
@@ -118,6 +130,10 @@ export default function NewCycleFlow({ variant }: { variant: "new-cycle" | "re-p
     }
   }
 
+  // Slice 2a: one rule for Re-parse and New Cycle (both reset the cycle).
+  const upcoming = parsedSchedule ? resolveUpcomingVisit(parsedSchedule.nextVisitNumber, previousVisit) : null
+  const groupPrune = parsedSchedule && storedGroups ? pruneGroups(storedGroups, parsedSchedule) : null
+
   async function handleConfirm() {
     if (!parsedSchedule) return
     setView("confirming")
@@ -125,8 +141,9 @@ export default function NewCycleFlow({ variant }: { variant: "new-cycle" | "re-p
       await archiveAndStartNewCycle(
         currentSchedule,
         parsedSchedule,
-        parsedSchedule.visitNumber ?? null,
-        appointmentDate || null
+        upcoming?.value ?? null,
+        appointmentDate || null,
+        groupPrune ? groupPrune.kept : null
       )
       try {
         await clearFoodProgress()
@@ -175,8 +192,8 @@ export default function NewCycleFlow({ variant }: { variant: "new-cycle" | "re-p
     }
   }
 
-  const newIdx = getVisitIndex(parsedSchedule?.visitNumber ?? null)
-  const oldIdx = getVisitIndex(currentSchedule?.visitNumber ?? null)
+  const newIdx = getVisitIndex(upcoming?.value ?? null)
+  const oldIdx = getVisitIndex(previousVisit)
   const ghostOffset = CIRCUM * (1 - oldIdx / 25)
   const targetOffset = CIRCUM * (1 - newIdx / 25)
   const blueOffset = ringAnimated ? targetOffset : CIRCUM
@@ -332,9 +349,12 @@ export default function NewCycleFlow({ variant }: { variant: "new-cycle" | "re-p
       {(view === "review" || view === "confirming") && parsedSchedule && (() => {
         const cur = currentSchedule
 
-        // Visit transition
-        const oldVisit = formatVisitLabel(cur?.visitNumber)
-        const newVisit = formatVisitLabel(parsedSchedule.visitNumber)
+        // Upcoming visit (Slice 2a): value plus where it came from
+        const upcomingText = upcoming?.value ? formatVisit(upcoming.value) : "Not set"
+        const upcomingSource =
+          upcoming?.source === "notes" ? "From the notes" :
+          upcoming?.source === "suggested" ? "Suggested: last visit plus one. Change it in Settings." :
+          "Enter it in Settings, next to the appointment date."
 
         // Treatment foods
         const removedTreatment = (cur?.treatmentFoods ?? []).filter(
@@ -350,18 +370,31 @@ export default function NewCycleFlow({ variant }: { variant: "new-cycle" | "re-p
 
         return (
           <div className="px-4 pt-6 pb-24 flex flex-col gap-5">
-            {/* Visit transition card */}
+            {/* Upcoming visit card */}
             <div className="bg-white rounded-xl p-4" style={{ border: "0.5px solid var(--color-primary-border)" }}>
               <p className="text-xs font-semibold uppercase tracking-wide mb-3" style={{ color: "var(--color-text-secondary)" }}>
-                Visit transition
+                Upcoming visit
               </p>
-              <div className="flex items-center gap-3">
-                <span className="text-sm font-medium" style={{ color: "var(--color-text-secondary)" }}>{oldVisit}</span>
-                <span style={{ color: "var(--color-text-muted)" }}>→</span>
-                <span className="text-sm font-semibold" style={{ color: "var(--color-text-primary)" }}>{newVisit}</span>
-              </div>
+              <p className="text-sm font-semibold" style={{ color: "var(--color-text-primary)" }}>{upcomingText}</p>
+              <p className="text-xs mt-1" style={{ color: "var(--color-text-secondary)" }}>{upcomingSource}</p>
               <p className="text-xs mt-2" style={{ color: "var(--color-text-muted)" }}>Resets to Week 1, Day 1</p>
             </div>
+
+            {/* Groups removed by this plan (Slice 2a) */}
+            {groupPrune && groupPrune.removed.length > 0 && (
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--color-text-secondary)" }}>
+                  Groups
+                </p>
+                <div className="bg-white rounded-xl p-4 flex flex-col gap-2" style={{ border: "0.5px solid var(--color-primary-border)" }}>
+                  {groupPrune.removed.map(r => (
+                    <p key={r.group.id} className="text-sm" style={{ color: "var(--color-text-primary)" }}>
+                      {groupRemovalMessage(r)}
+                    </p>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Treatment foods */}
             {(parsedSchedule.treatmentFoods.length > 0 || removedTreatment.length > 0) && (
@@ -547,8 +580,8 @@ export default function NewCycleFlow({ variant }: { variant: "new-cycle" | "re-p
           {/* Title */}
           <div className="text-center">
             <h2 className="text-xl font-bold" style={{ color: "var(--color-text-primary)" }}>
-              {parsedSchedule.visitNumber
-                ? `${formatVisitLabel(parsedSchedule.visitNumber)} is live`
+              {upcoming?.value
+                ? `${formatVisit(upcoming.value)} is next`
                 : "New cycle is live"}
             </h2>
           </div>
@@ -558,19 +591,19 @@ export default function NewCycleFlow({ variant }: { variant: "new-cycle" | "re-p
             {oldIdx > 0 && (
               <div className="flex items-center gap-1.5">
                 <div style={{ width: 10, height: 10, borderRadius: "50%", background: "#ff9966", opacity: 0.85 }} />
-                <span className="text-xs" style={{ color: "var(--color-text-secondary)" }}>{formatVisitLabel(currentSchedule?.visitNumber)}</span>
+                <span className="text-xs" style={{ color: "var(--color-text-secondary)" }}>{formatVisitLabel(previousVisit)}</span>
               </div>
             )}
             <div className="flex items-center gap-1.5">
               <div style={{ width: 10, height: 10, borderRadius: "50%", background: "var(--color-ring-new)" }} />
-              <span className="text-xs" style={{ color: "var(--color-text-secondary)" }}>{formatVisitLabel(parsedSchedule.visitNumber)}</span>
+              <span className="text-xs" style={{ color: "var(--color-text-secondary)" }}>{formatVisitLabel(upcoming?.value)}</span>
             </div>
           </div>
 
           {/* Summary card */}
           <div className="w-full bg-white rounded-xl overflow-hidden" style={{ border: "0.5px solid var(--color-primary-border)" }}>
             {[
-              { label: "Visit", value: formatVisitLabel(parsedSchedule.visitNumber) },
+              { label: "Upcoming visit", value: formatVisitLabel(upcoming?.value) },
               { label: "Starting position", value: startingPositionLabel },
               {
                 label: "Next appointment",
