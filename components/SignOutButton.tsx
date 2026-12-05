@@ -1,28 +1,21 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { useRouter } from "next/navigation"
-import { getSession, signOut, getClient } from "@/lib/supabase"
+import { signOut } from "@/lib/supabase"
 
+// Task 33: header sign-out for signed-in screens that hide the bottom nav
+// (setup, onboarding), so sign-out is reachable from every screen.
 export default function SignOutButton() {
   const router = useRouter()
-  const [visible, setVisible] = useState(false)
-
-  useEffect(() => {
-    getSession().then((session) => setVisible(!!session))
-
-    const { data: { subscription } } = getClient().auth.onAuthStateChange((_event, session) => {
-      setVisible(!!session)
-    })
-
-    return () => subscription.unsubscribe()
-  }, [])
-
-  if (!visible) return null
+  const [busy, setBusy] = useState(false)
 
   async function handleSignOut() {
+    setBusy(true)
     try {
       await signOut()
+    } catch {
+      // Sign out locally even if the network call fails.
     } finally {
       router.replace("/login")
     }
@@ -30,8 +23,11 @@ export default function SignOutButton() {
 
   return (
     <button
+      type="button"
       onClick={handleSignOut}
-      className="fixed top-4 right-4 text-sm text-gray-400 hover:text-gray-600 z-50"
+      disabled={busy}
+      className="text-sm font-medium text-white disabled:opacity-50"
+      style={{ minHeight: 44, minWidth: 44, textDecoration: "underline" }}
     >
       Sign out
     </button>

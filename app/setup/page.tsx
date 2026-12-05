@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import ScheduleReview from "@/components/ScheduleReview"
+import SignOutButton from "@/components/SignOutButton"
 import { ParsedSchedule } from "@/lib/types"
 import { saveSchedule, saveDoseState, getSession } from "@/lib/supabase"
 import { todayDateString } from "@/lib/schedule"
@@ -89,7 +90,8 @@ export default function SetupPage() {
             🧒
           </div>
         </div>
-        <h1 className="text-xl font-semibold text-white">Load your dosing plan</h1>
+        <h1 className="text-xl font-semibold text-white flex-1">Load your dosing plan</h1>
+        <SignOutButton />
       </header>
 
       {/* Paste view */}

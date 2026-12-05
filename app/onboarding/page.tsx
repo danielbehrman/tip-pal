@@ -20,6 +20,7 @@ import { ParsedSchedule, DoseState } from "@/lib/types"
 import { cycleStartDateForPosition, calculateBufferFromProgress, getGlobalPosition } from "@/lib/schedule"
 import FoodPositionStepper, { FoodPositionEntry } from "@/components/FoodPositionStepper"
 import TravelDayToggle from "@/components/TravelDayToggle"
+import SignOutButton from "@/components/SignOutButton"
 
 const VISIT_SEQUENCE = [
   "Launch",
@@ -224,7 +225,7 @@ export default function OnboardingPage() {
             <div style={{ width: 24 }} />
           )}
           <ProgressDots />
-          <div style={{ width: 24 }} />
+          <SignOutButton />
         </div>
 
         {step === 1 && (
