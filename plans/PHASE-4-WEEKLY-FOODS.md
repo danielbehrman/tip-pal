@@ -2477,3 +2477,490 @@ Tasks:
 - Task 21: `mergeVisitUpdate(current, parsed)` in `lib/visitUpdate.ts` (pure) and `diffVisitUpdate` producing rows: moved (from, to), added, removed, dose or unit changed, target changed (marking hand-set targets the notes would change), medications changed, treatment differences not applied, visit number and appointment date. Tests first, including a food moving Daily to Weekly with target 3, and each absent or empty section leaving the current one unchanged.
 - Task 22: "Update from visit notes" flow (D2): paste, parse via `/api/parse-schedule` (same `applyCadence`), diff screen, Save calls `saveSchedule` only. Tests: the save path writes only `schedules` (source and state assertions, as in `lib/editFoods.cadence.test.ts`). UI sign-off required.
 - Task 23: Verification. Reviewer, then QA: every move pair on device on the live family account; cycle start, week, day, buffer, ramp and Recommended counts identical before and after both paths; History for the previous 14 days unchanged; build 5.
+
+## Slice 2a: upcoming visit number and group sections (Tasks 24 to 30) — DRAFT 2026-12-04, awaiting Project Owner go
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task by task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Fix Bug A (the visit label does not say it is the upcoming visit, and Re-parse sets it from the wrong number) and Bug B (a group whose members end up in daily and weekly renders twice), both found on build 5.
+
+**Architecture:** Two pure modules, `lib/visitNumber.ts` and `lib/groups.ts`, each tested first. The parser gains `nextVisitNumber`. NewCycleFlow resolves the upcoming visit, prunes groups, shows both on the review screen and writes them in the existing `families` update. Rendering gets one rule: a list emits a group only when all of the group's members are in that list.
+
+**Tech Stack:** Next.js App Router, TypeScript, Vitest (pure tests only; no jsdom), Supabase.
+
+**Spec:** `docs/superpowers/specs/2026-12-04-upcoming-visit-and-group-sections-design.md`
+
+## Global Constraints (Slice 2a)
+- No schema migration. Columns used: `families.visit_number` (text), `families.food_groups` (jsonb).
+- New writes only to `families.visit_number` and `families.food_groups`. No new writes to `dose_state`, `treatment_food_progress`, `families.reaction_ramp` or `dose_log`.
+- Past days: no dose_log row or snapshot changes.
+- Visit number is free text. Plus-one only for a purely numeric value ("11" or "Visit 11").
+- No live family data is touched by Dev or QA before Project Owner's go. Product name is "Tip Pal".
+- Ships in build 6 with Slice 2. Slice 2a runs before Slice 2, because Slice 2 Tasks 20 and 22 reuse `pruneGroups` and `resolveUpcomingVisit`.
+
+### Task 24: `lib/visitNumber.ts` (pure)
+
+**Files:**
+- Create: `lib/visitNumber.ts`
+- Test: `lib/visitNumber.test.ts`
+
+**Interfaces:**
+- Produces:
+  - `cleanVisitText(v: unknown): string | undefined`
+  - `suggestNextVisit(prev: string | null | undefined): string | null`
+  - `type VisitSource = "notes" | "suggested" | "kept" | "none"`
+  - `resolveUpcomingVisit(fromNotes: string | undefined, previous: string | null, variant: "new-cycle" | "re-parse"): { value: string | null; source: VisitSource }`
+  - `formatVisit(v: string): string` (numeric "12" becomes "Visit 12", otherwise unchanged)
+  - `upcomingVisitLabel(v: string | null): string | null` ("Next: Visit 12")
+
+- [ ] **Step 1: Write the failing test**
+
+```ts
+import { describe, it, expect } from "vitest"
+import { cleanVisitText, suggestNextVisit, resolveUpcomingVisit, formatVisit, upcomingVisitLabel } from "./visitNumber"
+
+describe("cleanVisitText", () => {
+  it.each([
+    ["12", "12"], [" #12 ", "12"], ["Visit #12", "12"], ["Tolerance Visit 1", "Tolerance Visit 1"],
+    ["", undefined], ["   ", undefined], [12, undefined], [null, undefined],
+  ])("%j", (input, out) => expect(cleanVisitText(input)).toBe(out))
+})
+
+describe("suggestNextVisit", () => {
+  it.each([
+    ["11", "12"], ["Visit 11", "12"], ["visit #9", "10"],
+    ["Tolerance Visit 1", null], ["Remission Visit 2", null], ["Annual Remission Visits", null],
+    ["Launch", null], ["", null], [null, null], [undefined, null],
+  ])("%j", (prev, out) => expect(suggestNextVisit(prev)).toBe(out))
+})
+
+describe("resolveUpcomingVisit", () => {
+  it("uses the notes first", () => {
+    expect(resolveUpcomingVisit("12", "11", "new-cycle")).toEqual({ value: "12", source: "notes" })
+    expect(resolveUpcomingVisit("Tolerance Visit 1", "20", "re-parse")).toEqual({ value: "Tolerance Visit 1", source: "notes" })
+  })
+  it("New Cycle without notes suggests previous plus one, numeric only", () => {
+    expect(resolveUpcomingVisit(undefined, "11", "new-cycle")).toEqual({ value: "12", source: "suggested" })
+    expect(resolveUpcomingVisit(undefined, "Tolerance Visit 1", "new-cycle")).toEqual({ value: null, source: "none" })
+  })
+  it("Re-parse without notes keeps the previous value (DA1)", () => {
+    expect(resolveUpcomingVisit(undefined, "12", "re-parse")).toEqual({ value: "12", source: "kept" })
+    expect(resolveUpcomingVisit(undefined, "Remission Visit 2", "re-parse")).toEqual({ value: "Remission Visit 2", source: "kept" })
+  })
+  it("no notes and no previous is blank", () => {
+    expect(resolveUpcomingVisit(undefined, null, "new-cycle")).toEqual({ value: null, source: "none" })
+    expect(resolveUpcomingVisit(undefined, null, "re-parse")).toEqual({ value: null, source: "none" })
+  })
+})
+
+describe("labels", () => {
+  it("names the upcoming visit", () => {
+    expect(formatVisit("12")).toBe("Visit 12")
+    expect(formatVisit("Tolerance Visit 1")).toBe("Tolerance Visit 1")
+    expect(upcomingVisitLabel("12")).toBe("Next: Visit 12")
+    expect(upcomingVisitLabel("Annual Remission Visits")).toBe("Next: Annual Remission Visits")
+    expect(upcomingVisitLabel(null)).toBeNull()
+  })
+})
+```
+
+- [ ] **Step 2: Run the test to verify it fails.** Run: `npx vitest run lib/visitNumber.test.ts`. Expected: FAIL, the module is not found.
+
+- [ ] **Step 3: Write the minimal implementation**
+
+```ts
+// families.visit_number holds the UPCOMING visit (spec 2026-12-04).
+export type VisitSource = "notes" | "suggested" | "kept" | "none"
+
+export function cleanVisitText(v: unknown): string | undefined {
+  if (typeof v !== "string") return undefined
+  const t = v.trim().replace(/^visit\s*#?\s*(?=\d+$)/i, "").replace(/^#\s*/, "").trim()
+  return t || undefined
+}
+
+export function suggestNextVisit(prev: string | null | undefined): string | null {
+  const m = (prev ?? "").trim().match(/^(?:visit\s*#?\s*)?(\d+)$/i)
+  return m ? String(Number(m[1]) + 1) : null
+}
+
+export function resolveUpcomingVisit(
+  fromNotes: string | undefined,
+  previous: string | null,
+  variant: "new-cycle" | "re-parse"
+): { value: string | null; source: VisitSource } {
+  const notes = cleanVisitText(fromNotes)
+  if (notes) return { value: notes, source: "notes" }
+  const prev = cleanVisitText(previous ?? undefined)
+  if (variant === "re-parse") return prev ? { value: prev, source: "kept" } : { value: null, source: "none" }
+  const s = suggestNextVisit(prev)
+  return s ? { value: s, source: "suggested" } : { value: null, source: "none" }
+}
+
+export function formatVisit(v: string): string {
+  return /^\d+$/.test(v.trim()) ? `Visit ${v.trim()}` : v.trim()
+}
+
+export function upcomingVisitLabel(v: string | null): string | null {
+  return v && v.trim() ? `Next: ${formatVisit(v)}` : null
+}
+```
+
+- [ ] **Step 4: Run the test to verify it passes.** Run: `npx vitest run lib/visitNumber.test.ts`. Expected: PASS.
+- [ ] **Step 5: Commit.** `git add lib/visitNumber.ts lib/visitNumber.test.ts && git commit -m "feat(visit): upcoming visit resolver"`
+
+### Task 25: Parser captures the next visit
+
+**Files:**
+- Modify: `app/api/parse-schedule/route.ts` (schema block near line 61, rules near line 98, response at the `applyCadence(parsed)` return)
+- Modify: `lib/types.ts` (`ParsedSchedule`)
+- Test: `lib/visitNumber.test.ts` (`cleanVisitText` already covers the sanitizing); add `lib/parsePrompt.visit.test.ts` (source check)
+
+**Interfaces:**
+- Consumes: `cleanVisitText` (Task 24).
+- Produces: `ParsedSchedule.nextVisitNumber?: string`.
+
+- [ ] **Step 1: Write the failing test** (`lib/parsePrompt.visit.test.ts`)
+
+```ts
+import { describe, it, expect } from "vitest"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+
+const src = readFileSync(join(__dirname, "../app/api/parse-schedule/route.ts"), "utf8")
+
+describe("parser: next visit", () => {
+  it("asks for nextVisitNumber from an explicit next-visit line only", () => {
+    expect(src).toContain('"nextVisitNumber"')
+    expect(src).toMatch(/Next visit: \(Visit #12\)/)
+    expect(src).toMatch(/nextVisitNumber[^\n]*[Oo]mit/)
+  })
+  it("sanitizes it in app code before returning", () => {
+    expect(src).toMatch(/nextVisitNumber: cleanVisitText\(/)
+  })
+})
+```
+
+- [ ] **Step 2: Run it.** `npx vitest run lib/parsePrompt.visit.test.ts`. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+  - In `lib/types.ts`, add to `ParsedSchedule`: `nextVisitNumber?: string`.
+  - In the prompt schema block, after `"visitNumber"`, add: `"nextVisitNumber": "string — the NEXT visit, only from an explicit next-visit line (e.g. 'Next visit: (Visit #12)' → '12', 'Next visit: Tolerance Visit 1' → 'Tolerance Visit 1'). Omit if the notes do not name the next visit.",`
+  - In the parsing rules, add: `- nextVisitNumber: only from a line that names the next or upcoming visit, e.g. "Next visit: (Visit #12)" → "12". Never derive it from the current visit number. Omit if not present.`
+  - Change the response to: `return NextResponse.json({ schedule: { ...applyCadence(parsed), nextVisitNumber: cleanVisitText((parsed as { nextVisitNumber?: unknown }).nextVisitNumber) } }, { headers: cors })`, and import `cleanVisitText` from `@/lib/visitNumber`.
+- [ ] **Step 4: Run** `npx vitest run`. Expected: all pass.
+- [ ] **Step 5: Commit.** `git commit -am "feat(parse): capture next visit number"`
+- Real-notes check (QA, Task 30): needs the 11/16 PDF in this session's scratchpad. Send food sections plus the next-visit line only, then delete the copy.
+
+### Task 26: `lib/groups.ts` and the render rule (pure)
+
+**Files:**
+- Create: `lib/groups.ts`
+- Modify: `lib/morningItems.ts` (`buildGroupedItems`)
+- Test: `lib/groups.test.ts`, `lib/morningItems.test.ts` (add cases)
+
+**Interfaces:**
+- Produces:
+  - `type GroupRemovalReason = "split" | "missing"`
+  - `pruneGroups(groups: FoodGroup[], schedule: ParsedSchedule): { kept: FoodGroup[]; removed: { group: FoodGroup; reason: GroupRemovalReason }[] }`
+  - `groupRemovalMessage(r: { group: FoodGroup; reason: GroupRemovalReason }): string`
+  - `foodSection(name: string, schedule: ParsedSchedule): "daily" | "weekly" | null`
+
+- [ ] **Step 1: Write the failing tests** (`lib/groups.test.ts`)
+
+```ts
+import { describe, it, expect } from "vitest"
+import { pruneGroups, groupRemovalMessage, foodSection } from "./groups"
+import { FoodGroup, ParsedSchedule } from "./types"
+
+const m = (name: string) => ({ name, dose: 1, unit: "tsp", capped: false, prepNote: null })
+const w = (name: string) => ({ name, dose: 1, unit: "tsp", prepNote: null, cadence: { kind: "minPerWeek" as const, count: 3 } })
+const sched = (daily: string[], weekly: string[]): ParsedSchedule =>
+  ({ maintenanceFoods: daily.map(m), weeklyFoods: weekly.map(w), treatmentFoods: [], recommendedFoods: [], medications: [] })
+const g = (id: string, name: string, foodNames: string[]): FoodGroup => ({ id, name, foodNames, sortOrder: 0 })
+
+describe("pruneGroups", () => {
+  it("keeps an all-daily and an all-weekly group", () => {
+    const s = sched(["Egg", "Jam"], ["Sesame", "Flax"])
+    const groups = [g("a", "Breakfast", ["Egg", "Jam"]), g("b", "Seeds", ["Sesame", "Flax"])]
+    expect(pruneGroups(groups, s)).toEqual({ kept: groups, removed: [] })
+  })
+  it("removes a group split across daily and weekly (Jammy)", () => {
+    const s = sched(["Strawberry Jam"], ["Peanut Butter"])
+    const jammy = g("j", "Jammy", ["Strawberry Jam", "Peanut Butter"])
+    expect(pruneGroups([jammy], s)).toEqual({ kept: [], removed: [{ group: jammy, reason: "split" }] })
+  })
+  it("removes a group with a member no longer in the plan", () => {
+    const s = sched(["Egg"], [])
+    const grp = g("a", "Breakfast", ["Egg", "Jam"])
+    expect(pruneGroups([grp], s).removed).toEqual([{ group: grp, reason: "missing" }])
+  })
+  it("matches names exactly (DB1)", () => {
+    const s = sched(["Jam (strawberry)", "Egg"], [])
+    expect(pruneGroups([g("a", "B", ["Jam", "Egg"])], s).removed[0].reason).toBe("missing")
+  })
+  it("treats an empty group as missing", () => {
+    expect(pruneGroups([g("e", "Empty", [])], sched(["Egg"], [])).removed[0].reason).toBe("missing")
+  })
+  it("ignores recommended, treatment and medication sections for membership", () => {
+    const s = { ...sched(["Egg"], []), recommendedFoods: [{ name: "Jam", dose: 1, unit: "tsp", frequencyPerWeek: "3-5" }] }
+    expect(pruneGroups([g("a", "B", ["Egg", "Jam"])], s).removed[0].reason).toBe("missing")
+  })
+  it("returns new arrays and never mutates the input", () => {
+    const groups = [g("a", "B", ["Egg"])]
+    const copy = JSON.parse(JSON.stringify(groups))
+    pruneGroups(groups, sched([], []))
+    expect(groups).toEqual(copy)
+  })
+})
+
+describe("groupRemovalMessage", () => {
+  it("explains each reason", () => {
+    expect(groupRemovalMessage({ group: g("j", "Jammy", []), reason: "split" }))
+      .toBe('Group "Jammy" was removed because its foods are now in different sections. Recreate it if you want it.')
+    expect(groupRemovalMessage({ group: g("j", "Jammy", []), reason: "missing" }))
+      .toBe('Group "Jammy" was removed because some of its foods are no longer in the plan. Recreate it if you want it.')
+  })
+})
+
+describe("foodSection", () => {
+  it("names the section", () => {
+    const s = sched(["Egg"], ["Sesame"])
+    expect(foodSection("Egg", s)).toBe("daily")
+    expect(foodSection("Sesame", s)).toBe("weekly")
+    expect(foodSection("Nope", s)).toBeNull()
+  })
+})
+```
+
+Add to `lib/morningItems.test.ts`:
+
+```ts
+describe("split groups never render as a group (Bug B)", () => {
+  const split: FoodGroup = { id: "g-split", name: "Jammy", foodNames: ["Jam", "Sesame"], sortOrder: 2 }
+  it("daily list renders the daily member as a standalone row", () => {
+    const items = buildMorningItems([milk, jam], [split])
+    expect(items.map(i => i.type)).toEqual(["standalone", "standalone"])
+  })
+  it("weekly list renders the weekly member as a standalone row", () => {
+    const items = buildWeeklyItems([sesame, hemp], [split])
+    expect(items.map(i => i.type)).toEqual(["standalone", "standalone"])
+  })
+  it("a group with a stale member renders its present members standalone", () => {
+    const stale: FoodGroup = { id: "g-stale", name: "Old", foodNames: ["Egg", "Gone"], sortOrder: 3 }
+    expect(buildMorningItems([egg], [stale])[0].type).toBe("standalone")
+  })
+  it("a whole group still renders once", () => {
+    const items = buildMorningItems([egg, milk, jam], [dailyGroup])
+    expect(items.filter(i => i.type === "group")).toHaveLength(1)
+  })
+})
+```
+
+- [ ] **Step 2: Run** `npx vitest run lib/groups.test.ts lib/morningItems.test.ts`. Expected: FAIL (module missing; split cases currently emit a group).
+- [ ] **Step 3: Implement** `lib/groups.ts`
+
+```ts
+import { FoodGroup, ParsedSchedule } from "./types"
+
+export type GroupRemovalReason = "split" | "missing"
+
+export function foodSection(name: string, schedule: ParsedSchedule): "daily" | "weekly" | null {
+  if (schedule.maintenanceFoods.some(f => f.name === name)) return "daily"
+  if (schedule.weeklyFoods.some(f => f.name === name)) return "weekly"
+  return null
+}
+
+// Spec 2026-12-04: keep a group only if every member is present and all are in one section.
+export function pruneGroups(groups: FoodGroup[], schedule: ParsedSchedule) {
+  const kept: FoodGroup[] = []
+  const removed: { group: FoodGroup; reason: GroupRemovalReason }[] = []
+  for (const group of groups) {
+    const sections = group.foodNames.map(n => foodSection(n, schedule))
+    if (sections.length === 0 || sections.includes(null)) removed.push({ group, reason: "missing" })
+    else if (new Set(sections).size > 1) removed.push({ group, reason: "split" })
+    else kept.push(group)
+  }
+  return { kept, removed }
+}
+
+export function groupRemovalMessage({ group, reason }: { group: FoodGroup; reason: GroupRemovalReason }): string {
+  const why = reason === "split"
+    ? "its foods are now in different sections"
+    : "some of its foods are no longer in the plan"
+  return `Group "${group.name}" was removed because ${why}. Recreate it if you want it.`
+}
+```
+
+In `lib/morningItems.ts`, change the comment and the group branch of `buildGroupedItems`:
+
+```ts
+// A group is emitted once, at its first member's position, and only when ALL
+// of its members are in `foods`. A group split across daily and weekly, or
+// with a member no longer in the plan, renders its present members as
+// standalone rows, so it can never appear in two sections (Bug B, 2026-12-04).
+    const group = foodToGroup.get(food.name)
+    const whole = group && group.foodNames.every(n => foods.some(f => f.name === n))
+    if (!group || !whole) {
+      items.push({ type: "standalone", food, prefix })
+      continue
+    }
+```
+
+- [ ] **Step 4: Run** `npx vitest run`. Expected: all pass. Existing `weeklyFoods.qa.test.ts` and `schedule.test.ts` group cases still pass, because their groups are whole.
+- [ ] **Step 5: Commit.** `git commit -am "fix(groups): prune and never render split groups"`
+
+### Task 27: Cycle write carries visit and groups
+
+**Files:**
+- Modify: `lib/supabase.ts` (`archiveAndStartNewCycle`, lines 484 to 557)
+- Test: `lib/cycleFamiliesUpdate.test.ts`
+
+**Interfaces:**
+- Produces:
+  - `buildCycleFamiliesUpdate(previousCycles: object[], visitNumber: string | null, appointmentDate: string | null, foodGroups: FoodGroup[] | null): Record<string, unknown>` (exported, pure)
+  - `archiveAndStartNewCycle(current, next, visitNumber, appointmentDate, foodGroups: FoodGroup[] | null)`. The new 5th parameter means: null leaves `food_groups` untouched.
+
+- [ ] **Step 1: Write the failing test**
+
+```ts
+import { describe, it, expect } from "vitest"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import { buildCycleFamiliesUpdate } from "./supabase"
+
+describe("cycle families update", () => {
+  it("writes food_groups only when given", () => {
+    expect(Object.keys(buildCycleFamiliesUpdate([], "12", null, [])).sort())
+      .toEqual(["food_groups", "next_appointment_date", "previous_cycles", "reaction_ramp", "visit_number"])
+    expect(Object.keys(buildCycleFamiliesUpdate([], "12", null, null))).not.toContain("food_groups")
+  })
+  it("adds no new writes to dose_state, progress, ramp or dose_log", () => {
+    const src = readFileSync(join(__dirname, "supabase.ts"), "utf8")
+    const fn = src.slice(src.indexOf("export async function archiveAndStartNewCycle"), src.indexOf("export async function", src.indexOf("export async function archiveAndStartNewCycle") + 10))
+    expect(fn.match(/\.from\("/g)).toHaveLength(4) // families select, families update, schedules upsert, dose_state upsert: unchanged
+  })
+})
+```
+
+The count of 4 is today's number of table calls in `archiveAndStartNewCycle`, so the test proves no new table is written.
+
+- [ ] **Step 2: Run it.** Expected: FAIL, `buildCycleFamiliesUpdate` is not exported.
+- [ ] **Step 3: Implement.** Extract the existing `families` update object into `buildCycleFamiliesUpdate`, keeping `clearedRamp` exactly as it is today, and add `...(foodGroups ? { food_groups: foodGroups } : {})`. Add the 5th parameter to `archiveAndStartNewCycle` and pass it through. The dose_state upsert is unchanged.
+- [ ] **Step 4: Run** `npx vitest run`. Expected: PASS.
+- [ ] **Step 5: Commit.** `git commit -am "feat(cycle): write pruned groups and upcoming visit in the families update"`
+
+### Task 28: Review screen, confirm, Today label, Settings field (UI, sign-off required)
+
+**Files:**
+- Modify: `components/NewCycleFlow.tsx` (load at lines 63 to 90; `handleConfirm` at lines 121 to 148; review card at lines 335 to 363; success at lines 550 to 575)
+- Modify: `components/DailyView.tsx:273`
+- Modify: `app/settings/page.tsx` (move the "Visit number" row from lines 514 to 523 to directly after "Next appointment", lines 408 to 418)
+- Test: `lib/newCycleFlow.visit.test.ts` (source checks)
+
+**Interfaces:**
+- Consumes: `resolveUpcomingVisit`, `formatVisit`, `upcomingVisitLabel` (Task 24); `pruneGroups`, `groupRemovalMessage` (Task 26); `archiveAndStartNewCycle(..., foodGroups)` (Task 27); `fetchVisitNumber`, `fetchFoodGroups` (existing).
+
+- [ ] **Step 1: Write the failing source checks**
+
+```ts
+import { describe, it, expect } from "vitest"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+const read = (p: string) => readFileSync(join(__dirname, "..", p), "utf8")
+
+describe("NewCycleFlow wiring", () => {
+  const src = read("components/NewCycleFlow.tsx")
+  it("resolves the upcoming visit with the variant and stored value", () => {
+    expect(src).toMatch(/resolveUpcomingVisit\(parsedSchedule\.nextVisitNumber, previousVisit, variant\)/)
+    expect(src).not.toMatch(/parsedSchedule\.visitNumber \?\? null,/)
+  })
+  it("prunes groups and passes the kept groups to the archive", () => {
+    expect(src).toMatch(/pruneGroups\(storedGroups, parsedSchedule\)/)
+    expect(src).toMatch(/archiveAndStartNewCycle\([\s\S]*?groupPrune\.kept\s*\)/)
+    expect(src).toContain("groupRemovalMessage(")
+  })
+  it("labels the visit as upcoming", () => {
+    expect(src).toContain("Upcoming visit")
+    expect(src).not.toContain("Visit transition")
+  })
+})
+describe("Today and Settings labels", () => {
+  it("Today header uses the upcoming label", () => {
+    expect(read("components/DailyView.tsx")).toContain("upcomingVisitLabel(visitNumber)")
+  })
+  it("Settings shows Upcoming visit right after Next appointment", () => {
+    const s = read("app/settings/page.tsx")
+    const appt = s.indexOf(">Next appointment<"), visit = s.indexOf(">Upcoming visit<")
+    expect(appt).toBeGreaterThan(-1)
+    expect(visit).toBeGreaterThan(appt)
+    expect(s.slice(appt, visit)).not.toContain("Travel")
+  })
+})
+```
+
+- [ ] **Step 2: Run.** Expected: FAIL.
+- [ ] **Step 3: Implement**
+  - NewCycleFlow load: also fetch `fetchVisitNumber()` into `previousVisit` and `fetchFoodGroups()` into `storedGroups` (both `.catch(() => null / [])`).
+  - Derived values: `const upcoming = parsedSchedule ? resolveUpcomingVisit(parsedSchedule.nextVisitNumber, previousVisit, variant) : null` and `const groupPrune = parsedSchedule ? pruneGroups(storedGroups, parsedSchedule) : { kept: [], removed: [] }`.
+  - `handleConfirm`: `archiveAndStartNewCycle(currentSchedule, parsedSchedule, upcoming?.value ?? null, appointmentDate || null, groupPrune.kept)`.
+  - Review card: replace "Visit transition" with a card titled "Upcoming visit", showing `upcoming.value ? formatVisit(upcoming.value) : "Not set"`, plus one line by source:
+    - notes: "From the notes"
+    - suggested: "Suggested: last visit plus one. Change it in Settings."
+    - kept: "Unchanged. Change it in Settings."
+    - none: "Enter it in Settings, next to the appointment date."
+    - The "Resets to Week 1, Day 1" line stays.
+  - Review: when `groupPrune.removed.length > 0`, a "Groups" card lists `groupRemovalMessage(r)` per removed group, in the existing card style.
+  - Success screen: the title becomes `upcoming?.value ? \`${formatVisit(upcoming.value)} is next\` : "New cycle is live"`, and the summary row label "Visit" becomes "Upcoming visit". The legend rows keep using `formatVisitLabel`.
+  - DailyView 273: `{upcomingVisitLabel(visitNumber) ? \`${upcomingVisitLabel(visitNumber)} · \` : ""}Week ...`. The appointment-day banner at line 456 stays.
+  - Settings: move the visit row under "Next appointment" with a `RowDivider`, label "Upcoming visit", placeholder "e.g. 12 or Tolerance Visit 1". Saving still goes through `saveOtherFields`.
+- [ ] **Step 4: Run** `npx vitest run && npx tsc --noEmit && npm run lint`. Expected: all clean.
+- [ ] **Step 5: Commit.** `git commit -am "feat(visit): upcoming visit on review, Today and Settings; group removals on review"`
+
+### Task 29: Settings → Food groups blocks mixed groups (UI, sign-off required)
+
+**Files:**
+- Modify: `components/GroupsManager.tsx`
+- Test: `lib/groups.test.ts` (add `allowedForGroup`)
+
+**Interfaces:**
+- Produces: `allowedForGroup(memberNames: string[], candidate: string, schedule: ParsedSchedule): boolean` in `lib/groups.ts`.
+
+- [ ] **Step 1: Write the failing test**
+
+```ts
+import { allowedForGroup } from "./groups"
+describe("allowedForGroup", () => {
+  const s = sched(["Egg", "Jam"], ["Sesame"])
+  it("any food can start a group", () => expect(allowedForGroup([], "Sesame", s)).toBe(true))
+  it("same section is allowed", () => expect(allowedForGroup(["Egg"], "Jam", s)).toBe(true))
+  it("the other section is blocked", () => expect(allowedForGroup(["Egg"], "Sesame", s)).toBe(false))
+  it("a food already in the group stays toggleable", () => expect(allowedForGroup(["Egg", "Sesame"], "Sesame", s)).toBe(true))
+})
+```
+
+- [ ] **Step 2: Run.** Expected: FAIL.
+- [ ] **Step 3: Implement**
+
+```ts
+export function allowedForGroup(memberNames: string[], candidate: string, schedule: ParsedSchedule): boolean {
+  if (memberNames.includes(candidate)) return true
+  const first = memberNames.map(n => foodSection(n, schedule)).find(s => s !== null)
+  return !first || foodSection(candidate, schedule) === first
+}
+```
+
+In `GroupsManager`, for both the create and edit checkbox lists, set `disabled={inOtherGroup || !allowedForGroup(members, foodName, schedule)}`. Show a muted "(weekly)" or "(daily)" after a food disabled for this reason.
+- [ ] **Step 4: Run** `npx vitest run && npx tsc --noEmit`. Expected: PASS.
+- [ ] **Step 5: Commit.** `git commit -am "fix(groups): one section per group in Settings"`
+
+### Task 30: Verification
+
+- Reviewer against the spec and this plan.
+- QA permutations:
+  - **Visit source:** notes, suggested, kept and none, for each of New Cycle and Re-parse.
+  - **Visit values:** numeric, "Visit 11", Tolerance Visit N, Remission Visit N and Annual Remission Visits.
+  - **Edits:** a hand edit in Settings survives a reload, and is replaced only by a later confirm.
+  - **Groups:** kept daily, kept weekly, split, missing member, empty group, mixed hand-made group created before the fix (renders standalone in both sections), and a past day before the split (rendered from its snapshot, with the group whole while it exists).
+  - **Untouched state:** dose_state, treatment_food_progress, reaction_ramp and dose_log for the last 14 days are identical before and after, apart from the existing confirm reset.
+- Real parse of the 11/16 notes for `nextVisitNumber` once the PDF is in the scratchpad. Delete the copy afterward.
+- On-device check on the live family account after Project Owner's go. Re-parse should show "Upcoming visit: Visit 12 (From the notes)" and a Groups card naming Jammy. Today should show "Next: Visit 12" and Jammy should not appear twice.
+- UI sign-off required for Tasks 28 and 29.
