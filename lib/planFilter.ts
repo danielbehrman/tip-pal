@@ -47,6 +47,8 @@ const CRED_NAME = new RegExp(String.raw`\b((?:[A-Z][a-zA-Z'-]+\s+){1,3})(?:[A-Z]
 const SIGNED = /\b(?:electronically\s+)?signed\s+by\s+((?:[A-Z][a-zA-Z'-]+\s*){1,3})/gi
 // Lines that are clearly contact or sign-off chatter, even inside a kept section.
 const CHATTER = /\b(?:call|questions?|contact\s+us|signed|portal|clinic|office|please\s+(?:call|contact))\b/i
+// Page headers and footers that PDF exports repeat mid-section (patient details, page numbers).
+const FOOTER = /\b(?:dob|d\.o\.b\.?|date\s+of\s+birth|mrn|medical\s+record|patient\s+id|page\s+\d+\s+of\s+\d+|printed|fax|e-?mail)\b/i
 
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g
 const PHONE = /(?:\+?1[\s.-]?)?\(?\b\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b/g
@@ -166,7 +168,7 @@ export function filterPlanText(raw: string, opts: { knownNames: string[] }): Fil
       continue
     }
     if (section !== "keep") continue
-    if (CHATTER.test(line)) continue
+    if (CHATTER.test(line) || FOOTER.test(line)) continue
     // Long narrative with no number is not schedule content.
     if (!/\d/.test(line) && wordCount(line) > 6) continue
 

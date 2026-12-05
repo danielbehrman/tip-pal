@@ -120,3 +120,20 @@ describe("D6: header variants", () => {
     expect(r.text).toContain("12000 mg")
   })
 })
+
+describe("D6: page footers repeated inside a section", () => {
+  it("drops a footer line with the patient's details in the middle of a kept section", () => {
+    const note = [
+      "Patient: Mia Rodriguez-Hale",
+      "TREATMENT FOODS",
+      "Walnut powder",
+      "Week 1: 50 mg",
+      "Mia Rodriguez-Hale   DOB: 03/14/2019   MRN: 88412037   Page 2 of 3",
+      "Week 2: 100 mg",
+      "Printed 11/21/2026 by front desk",
+    ].join("\n")
+    const r = ok(note)
+    expect(r.text).toContain("Week 2: 100 mg")
+    for (const bad of ["Mia", "Hale", "03/14/2019", "88412037", "DOB", "MRN", "Page 2", "Printed"]) expect(r.text, bad).not.toContain(bad)
+  })
+})
