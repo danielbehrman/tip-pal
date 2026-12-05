@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { FoodGroup, ParsedSchedule } from "@/lib/types"
+import { allowedForGroup, foodSection } from "@/lib/groups"
 
 interface GroupsManagerProps {
   schedule: ParsedSchedule
@@ -94,6 +95,7 @@ export default function GroupsManager({ schedule, groups, onChange }: GroupsMana
         // Foods in this schedule that are in this group
         const matchedFoods = group.foodNames.filter((n) => allFoods.includes(n))
         const staleFoods = group.foodNames.filter((n) => !allFoods.includes(n))
+        const mixed = new Set(matchedFoods.map((n) => foodSection(n, schedule))).size > 1
 
         return (
           <div key={group.id} className="border border-gray-200 rounded-xl p-4">
@@ -127,6 +129,11 @@ export default function GroupsManager({ schedule, groups, onChange }: GroupsMana
                     {matchedFoods.length} food{matchedFoods.length !== 1 ? "s" : ""}
                     {staleFoods.length > 0 && ` · ${staleFoods.length} not in current schedule`}
                   </span>
+                  {mixed && (
+                    <p className="text-xs text-amber-700 mt-1">
+                      Mixes daily and weekly foods, so it shows as separate rows. Untick the foods in one section.
+                    </p>
+                  )}
                 </div>
                 <div className="flex gap-2">
                   <button
@@ -149,22 +156,28 @@ export default function GroupsManager({ schedule, groups, onChange }: GroupsMana
               {allFoods.map((foodName) => {
                 const inThisGroup = group.foodNames.includes(foodName)
                 const inOtherGroup = !inThisGroup && claimedBy.has(foodName)
+                const otherSection = !inOtherGroup && !allowedForGroup(group.foodNames, foodName, schedule)
                 return (
                   <label
                     key={foodName}
-                    className={`flex items-center gap-2 text-sm py-1 ${inOtherGroup ? "opacity-40 cursor-not-allowed" : "cursor-pointer"}`}
+                    className={`flex items-center gap-2 text-sm py-1 ${inOtherGroup || otherSection ? "opacity-40 cursor-not-allowed" : "cursor-pointer"}`}
                   >
                     <input
                       type="checkbox"
                       className="w-4 h-4 accent-slate-900"
                       checked={inThisGroup}
-                      disabled={inOtherGroup}
+                      disabled={inOtherGroup || otherSection}
                       onChange={(e) => handleEditToggleFood(group.id, foodName, e.target.checked)}
                     />
                     <span>{foodName}</span>
                     {inOtherGroup && (
                       <span className="text-xs text-gray-400">
                         (in {groups.find((g) => claimedBy.get(foodName) === g.id)?.name})
+                      </span>
+                    )}
+                    {otherSection && (
+                      <span className="text-xs text-gray-400">
+                        {foodSection(foodName, schedule) === "weekly" ? "(weekly)" : "(daily)"}
                       </span>
                     )}
                   </label>
@@ -200,22 +213,28 @@ export default function GroupsManager({ schedule, groups, onChange }: GroupsMana
           <div className="flex flex-col gap-1 mb-3">
             {allFoods.map((foodName) => {
               const inOtherGroup = claimedBy.has(foodName)
+              const otherSection = !inOtherGroup && !allowedForGroup(creatingFoods, foodName, schedule)
               return (
                 <label
                   key={foodName}
-                  className={`flex items-center gap-2 text-sm py-1 ${inOtherGroup ? "opacity-40 cursor-not-allowed" : "cursor-pointer"}`}
+                  className={`flex items-center gap-2 text-sm py-1 ${inOtherGroup || otherSection ? "opacity-40 cursor-not-allowed" : "cursor-pointer"}`}
                 >
                   <input
                     type="checkbox"
                     className="w-4 h-4 accent-slate-900"
                     checked={creatingFoods.includes(foodName)}
-                    disabled={inOtherGroup}
+                    disabled={inOtherGroup || otherSection}
                     onChange={(e) => handleCreateToggleFood(foodName, e.target.checked)}
                   />
                   <span>{foodName}</span>
                   {inOtherGroup && (
                     <span className="text-xs text-gray-400">
                       (in {groups.find((g) => claimedBy.get(foodName) === g.id)?.name})
+                    </span>
+                  )}
+                  {otherSection && (
+                    <span className="text-xs text-gray-400">
+                      {foodSection(foodName, schedule) === "weekly" ? "(weekly)" : "(daily)"}
                     </span>
                   )}
                 </label>
