@@ -21,11 +21,11 @@ Status: spec for Project Owner review, 2026-12-04. Not built.
 ### Design
 - `families.visit_number` means the upcoming visit. No new column, no migration.
 - The parser gains `nextVisitNumber`, taken only from an explicit next-visit line such as "Next visit: (Visit #12)". The existing `visitNumber` (the visit the notes came from) stays in `parsed_data` but is no longer written to `families.visit_number`.
-- `resolveUpcomingVisit(fromNotes, previous, variant)` in `lib/visitNumber.ts` returns `{ value, source }` with source "notes", "suggested", "kept" or "none":
-  - notes: `nextVisitNumber` is present.
-  - suggested (New Cycle only): the previous `families.visit_number` is numeric ("11" or "Visit 11"), so the value is 12.
-  - kept (Re-parse only, decision DA1): the previous value is kept as is.
-  - none: blank.
+- `resolveUpcomingVisit(fromNotes, previous)` in `lib/visitNumber.ts` returns `{ value, source }`. The rule is the same for Re-parse and New Cycle, since both reset the cycle (DA1 as changed 2026-12-05):
+  - "notes": an explicit next-visit line is present. "Next visit: (Visit #12)", "Visit 12" and "12" give "12", and text names are kept as written.
+  - "suggested": the stored number plus one, for numbers only ("11" or "Visit 11" gives 12).
+  - "none": blank.
+  - Keeping the stored number applies only to the future non-resetting "Update from visit notes" flow.
 - The review card shows "Upcoming visit" with the value and its source. Today's header reads "Next: Visit 12 · Week 1, Day 1". In Settings, "Upcoming visit" moves directly under "Next appointment".
 
 ## Bug B: groups across sections
