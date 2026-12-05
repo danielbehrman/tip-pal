@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import Anthropic from "@anthropic-ai/sdk"
 import { ParsedSchedule } from "@/lib/types"
 import { applyCadence } from "@/lib/cadence"
+import { cleanVisitText } from "@/lib/visitNumber"
 
 const CAPACITOR_ORIGINS = new Set(["capacitor://localhost", "https://localhost"])
 
@@ -59,6 +60,7 @@ Return an object matching this exact schema:
 
 {
   "visitNumber": "string — the visit number as stated in the document (e.g. '8', '9', 'Tolerance Visit 1'). If not found, omit this field.",
+  "nextVisitNumber": "string — the NEXT visit, only from an explicit next-visit line (e.g. 'Next visit: (Visit #12)' → '12', 'Next visit: Tolerance Visit 1' → 'Tolerance Visit 1'). If the notes do not name the next visit, omit this field.",
   "appointmentDate": "YYYY-MM-DD — the next appointment or follow-up date. If not found, omit this field.",
   "maintenanceFoods": [
     { "name": "string", "dose": number, "unit": "string", "capped": boolean, "prepNote": "string or null" }
@@ -96,6 +98,7 @@ Parsing rules:
 - dose must always be a number for maintenanceFoods, weeklyFoods, treatmentFoods, and recommendedFoods (not a string). medications dose is a string (e.g. "10mg", "1 tablet").
 - All fields are required. Do not omit any field.
 - visitNumber: extract the visit identifier exactly as written (e.g. "Visit 8" → "8", "Tolerance Visit 1" → "Tolerance Visit 1"). Omit if not present.
+- nextVisitNumber: only from a line that names the next or upcoming visit, e.g. "Next visit: (Visit #12)" → "12", "Next visit: Visit 12" → "12", "Next visit: Tolerance Visit 1" → "Tolerance Visit 1". Never derive it from the current visit number. Omit if not present.
 - appointmentDate: extract the next appointment date and format it as YYYY-MM-DD. Omit if not present or unclear.`
 
 function isValidSchedule(obj: unknown): obj is ParsedSchedule {
@@ -184,5 +187,7 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  return NextResponse.json({ schedule: applyCadence(parsed) }, { headers: cors })
+  // Slice 2a: the upcoming visit comes only from an explicit next-visit line, cleaned in app code.
+  const nextVisit = (parsed as { nextVisitNumber?: unknown }).nextVisitNumber
+  return NextResponse.json({ schedule: { ...applyCadence(parsed), nextVisitNumber: cleanVisitText(nextVisit) } }, { headers: cors })
 }

@@ -69,6 +69,8 @@ export interface ParsedSchedule {
   recommendedFoods?: RecommendedFood[]
   medications?: Medication[]
   visitNumber?: string
+  /** The upcoming visit, only from an explicit next-visit line in the notes (Slice 2a). */
+  nextVisitNumber?: string
   appointmentDate?: string
 }
 
