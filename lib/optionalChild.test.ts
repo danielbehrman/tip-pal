@@ -68,3 +68,20 @@ describe("D14: no child's name in UI text", () => {
     for (const f of sources) expect(read(f), f).not.toMatch(/joshy/i)
   })
 })
+
+describe("Today: onboarding without a name, consent re-prompt, privacy link", () => {
+  const daily = read("app/daily/page.tsx")
+  it("sends to onboarding by the onboarded flag, never by the name (no loop for nameless families)", () => {
+    expect(daily).toMatch(/if \(!onboarded\) \{\s*\n\s*router\.replace\("\/onboarding"\)/)
+    expect(daily).not.toMatch(/if \(!name\) \{/)
+    expect(daily).toMatch(/fetchOnboarded\(\)\.catch\(\(\) => true\)/)
+  })
+  it("existing users without a current answer are asked once, and either answer is stored", () => {
+    expect(daily).toMatch(/setAskConsent\(shouldPromptOnToday\(rec\)\)/)
+    expect(daily).toMatch(/recordAiConsent\(choice, AI_CONSENT_VERSION\)/)
+    expect(daily).toMatch(/onCancel=\{\(\) => answerConsent\("declined"\)\}/)
+  })
+  it("links the privacy policy", () => {
+    expect(daily).toMatch(/<Link href="\/privacy"/)
+  })
+})
