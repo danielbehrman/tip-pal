@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
-const src = readFileSync(join(__dirname, "../app/api/parse-schedule/route.ts"), "utf8")
+const src = readFileSync(join(__dirname, "server/parseCore.ts"), "utf8")
 
 describe("parser: next visit (DA2)", () => {
   it("asks for nextVisitNumber from an explicit next-visit line only", () => {

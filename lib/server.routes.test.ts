@@ -92,7 +92,8 @@ describe("routes: sign-in, family from the token, no logging", () => {
     expect(parse).toMatch(/ai_consent_version !== AI_CONSENT_VERSION/)
     expect(parse).toMatch(/parseAllowed\(/)
     expect(parse).toMatch(/text\.length > MAX_PARSE_CHARS/)
-    expect(parse).toMatch(/const schedule = pickSchedule\(parsed\)/)
+    expect(parse).toMatch(/parseScheduleText\(text, apiKey\)/)
+    expect(read("lib/server/parseCore.ts")).toMatch(/const schedule = pickSchedule\(parsed\)/)
     expect(parse).toMatch(/NextResponse\.json\(\{ schedule \}/)
   })
   it("upload needs sign-in and never reads a family id from the request", () => {
@@ -109,10 +110,10 @@ describe("routes: sign-in, family from the token, no logging", () => {
     expect(del).toMatch(/from\("profiles"\)\.delete\(\)\.eq\("id", userId\)/)
   })
   it("no route logs request content, and preflight allows the Authorization header", () => {
-    for (const src of [parse, upload, del, read("lib/server/auth.ts")]) expect(src).not.toMatch(/console\.(log|info|warn|error|debug)/)
+    for (const src of [parse, upload, del, read("lib/server/auth.ts"), read("lib/server/parseCore.ts")]) expect(src).not.toMatch(/console\.(log|info|warn|error|debug)/)
     expect(read("lib/server/cors.ts")).toContain('"Access-Control-Allow-Headers": "Content-Type, Authorization"')
   })
   it("parse errors never echo the AI service's own message", () => {
-    expect(parse).not.toMatch(/err\.message|error\.message/)
+    for (const src of [parse, read("lib/server/parseCore.ts")]) expect(src).not.toMatch(/err\.message|error\.message/)
   })
 })
