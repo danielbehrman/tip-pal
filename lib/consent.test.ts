@@ -50,7 +50,9 @@ describe("Task 34: sign-in messages", () => {
   it("sign-up asks for AI consent, unticked by default, and sends choice and version", () => {
     const src = readFileSync(join(__dirname, "..", "app", "login", "page.tsx"), "utf8")
     expect(src).toMatch(/useState\(false\)[^\n]*\/\/ AI consent/)
-    expect(src).toMatch(/ai_consent: aiConsent \? "granted" : "declined", ai_consent_version: AI_CONSENT_VERSION/)
+    expect(src).toContain("signUpMetadata({ aiConsent, adultConfirmed })")
+    const helper = readFileSync(join(__dirname, "signUp.ts"), "utf8")
+    expect(helper).toMatch(/ai_consent: opts\.aiConsent \? "granted" : "declined",\s*ai_consent_version: AI_CONSENT_VERSION/)
     expect(src).toContain("{AI_CONSENT_TEXT}")
   })
 })

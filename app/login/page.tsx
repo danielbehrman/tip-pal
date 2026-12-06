@@ -6,7 +6,8 @@ import Image from "next/image"
 import Link from "next/link"
 import { getSession, getClient } from "@/lib/supabase"
 import { classifySignInError, signInErrorText } from "@/lib/authMessages"
-import { AI_CONSENT_TEXT, AI_CONSENT_VERSION } from "@/lib/consent"
+import { AI_CONSENT_TEXT } from "@/lib/consent"
+import { signUpMetadata, ADULT_LABEL, ADULT_REQUIRED_TEXT } from "@/lib/signUp"
 
 type Mode = "signin" | "signup" | "forgot" | "check-email"
 
@@ -19,6 +20,7 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null)
   const [forgotSent, setForgotSent] = useState(false)
   const [aiConsent, setAiConsent] = useState(false) // AI consent: unticked by default (D8)
+  const [adultConfirmed, setAdultConfirmed] = useState(false) // fix round bug 6: required, unticked by default
   const [unconfirmed, setUnconfirmed] = useState(false)
   const [resendState, setResendState] = useState<"idle" | "sending" | "sent" | "failed">("idle")
 
@@ -62,13 +64,15 @@ export default function LoginPage() {
 
   async function handleSignUp(e: React.FormEvent) {
     e.preventDefault()
+    if (!adultConfirmed) { setError(ADULT_REQUIRED_TEXT); return }
     setLoading(true)
     setError(null)
     // D8: the sign-up answer travels as metadata; the new-user trigger stores it with the server time.
+    // Bug 6: so does the 18 or older confirmation.
     const { data, error } = await getClient().auth.signUp({
       email,
       password,
-      options: { data: { ai_consent: aiConsent ? "granted" : "declined", ai_consent_version: AI_CONSENT_VERSION } },
+      options: { data: signUpMetadata({ aiConsent, adultConfirmed }) },
     })
     if (error) {
       setError(error.message)
@@ -213,6 +217,17 @@ export default function LoginPage() {
               className="w-full px-4 py-3 text-base rounded-xl outline-none"
               style={{ border: "0.5px solid var(--color-primary-border)", background: "#fff", color: "var(--color-text-primary)" }}
             />
+            <label className="flex items-center gap-3 text-sm font-semibold" style={{ color: "var(--color-text-primary)", minHeight: 44 }}>
+              <input
+                type="checkbox"
+                checked={adultConfirmed}
+                onChange={e => setAdultConfirmed(e.target.checked)}
+                required
+                className="shrink-0"
+                style={{ width: 22, height: 22 }}
+              />
+              <span>{ADULT_LABEL}</span>
+            </label>
             <label className="flex items-start gap-3 text-sm" style={{ color: "var(--color-text-primary)" }}>
               <input
                 type="checkbox"
@@ -229,9 +244,12 @@ export default function LoginPage() {
             {error && (
               <p className="text-sm" style={{ color: "#dc2626" }}>{error}</p>
             )}
+            {!adultConfirmed && (
+              <p className="text-sm" style={{ color: "var(--color-text-secondary)" }}>{ADULT_REQUIRED_TEXT}</p>
+            )}
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || !adultConfirmed}
               className="w-full py-4 rounded-xl text-base font-semibold text-white disabled:opacity-50"
               style={{ background: "var(--color-primary-mid)" }}
             >
