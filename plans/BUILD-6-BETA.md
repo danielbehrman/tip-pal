@@ -64,7 +64,7 @@ No push, no merge to origin, no production database or storage changes, no deplo
 
 ## Release order (each step needs the Project Owner's go)
 1. Project Owner UI sign-off.
-2. Apply `supabase/migrations/20261205_privacy_hardening.sql` to production (it runs in one transaction). Verify read-only: the anon policies are gone, profiles.family_id is not updatable, the avatars bucket is private, `record_ai_consent` exists.
+2. DONE 2026-12-06: the Project Owner applied `supabase/migrations/20261205_privacy_hardening.sql` to production and verified it read-only. Do not apply it again. (Confirmed read-only the same day during the fix round: no `anon_read_*` policies remain, `record_ai_consent` exists and is not executable by anon.)
 3. Push main. Vercel deploys the web app and the new API routes.
 4. Confirm the production deploy is READY on the pushed commit. Smoke test on the test account only: sign in, consent sheet on Today, paste preview and Send, photo add and remove, Delete Account on a throwaway account.
 5. Bump CURRENT_PROJECT_VERSION to 6, `npm run build:native`, build checks, open Xcode. Project Owner archives and uploads.
@@ -78,3 +78,31 @@ Rollback: `supabase/rollback/20261205_privacy_hardening_revert.sql` (reopens the
 - The child photo shows as a broken image from step 2: the bucket is private and build 5 uses the public link. Between steps 2 and 3, the web app shows the same.
 - Everything else keeps working: Today, checks, History, Settings, reminders. Reads and writes all happen as the signed-in user, which the migration keeps.
 - Option if the broken photo matters: run the bucket statements (D4 block) as a separate step after build 6 is installed, accepting public photos until then.
+
+## Fix round (Project Owner, 2026-12-06): Tasks 45 to 52
+
+Status: run without plan sign-off, same terms as above (recommended option taken, every decision logged, anything that deletes or rewrites existing data skipped). Hard limits unchanged: no push, deploy, upload or production change. The two new migrations are written and tested in PGlite, not applied.
+
+Each bug is logged in BRIEF.md Carry Forward with its diagnosis. Filter fixes are tested against a new fixture, `lib/fixtures/clinicExport.ts`, which copies the layout of the real Visit 9 export (letterhead, patient line, letter, encounter, assessment, plan of care with Medications, Special Considerations, inline Recommended Foods, dosing strategy, maintenance, treatment foods, next visit, follow up, sourcing, skip rules, labs, dosing instructions, family tips, anaphylaxis plan, contact block, Reminders table with "on or around <date>", Current Medications table, vitals, demographics, care team) with an invented name, DOB, record ID, address, phones, emails and provider names. The real export is not copied into the repo. The existing fixture stays.
+
+### Decisions
+24. Bug 1: "Current Medications", "Medications Administered", and medication list, history, reconciliation, home, active and outpatient medication headers, plus "Prescriptions", are drop headers. Drop headers win over keep words.
+25. Bug 1 (cause 2): a keep word counts only within the first three words of a header, so an all-caps directions line such as "APPLY TOPICALLY TO THE AFFECTED AREA TWICE DAILY" is not a new food section. It then falls to the all-caps rule and is a drop header.
+26. Bug 2: any line with "on or around <date>" is kept as a next-visit line. Only the phrase and date are sent, written as "Next appointment: on or around <date>", so the appointment name and provider on nearby lines stay on the device. If there are several, only the earliest date is sent.
+27. Bug 3: "Special Considerations", "Considerations" and "Precautions" are drop headers. A follow-up line counts as a next-visit line only when "Follow up" starts the line ("Follow up: 9 weeks", "Follow-up visit on ..."). "Pulmonary Follow-Up" no longer matches.
+28. Bug 4: a line whose text before its first colon is a keep header (same rules, at most 8 words, no dose) starts that section, and the whole line is kept and scrubbed. If the text before the colon is a drop header, the section is dropped. Other "label: value" lines are unchanged.
+29. Bug 5: new migration `20261206_dose_log_delete_policy.sql` adds `auth_delete_dose_log` (DELETE, role `authenticated`, the same family check as the existing dose_log policies). It deletes nothing itself; it lets the existing History delete work. Not applied.
+30. Bug 8: new migration `20261206_revoke_handle_new_user.sql` revokes EXECUTE on `public.handle_new_user()` from PUBLIC, `anon` and `authenticated`. The trigger still fires on sign-up, because Postgres does not check EXECUTE when a trigger fires; the test proves it with a role that has no EXECUTE. Not applied. The same default grant on `rls_auto_enable`, `increment_skip_count`, `upsert_checked_food` and `ensure_dose_log_day` is logged, not changed (out of scope; the last three are invoker functions the app calls).
+31. Bug 6: sign-up has a required, unticked "I am 18 or older" checkbox. Create account stays disabled until it is ticked, and a line of text says why (not colour alone). `handleSignUp` refuses without it. The answer is sent as sign-up metadata (`adult_confirmed: true`), which Supabase stores on the auth user with its creation time. No migration and no server check: a server check in the new-user trigger would block build 5 sign-ups, which send no such field.
+32. Bug 7: the privacy draft and the in-app policy say that in a shared family only your own sign-in is removed and the family's data stays until the last member deletes their account. The draft file is edited too, because the policy test requires the app and the draft to match. The Delete Account sheet uses the same words.
+33. Real parse path: the Claude call, the second-layer strip and the rebuild move from the route into `lib/server/parseCore.ts` (`parseScheduleText(text, apiKey)`). The route calls it unchanged after sign-in, consent and rate limit. `scripts/parse-fixture.ts` sends the filtered fixture through the same function without touching Supabase, so it writes nothing to `parse_events`.
+
+### Tasks
+- Task 45: fixture `lib/fixtures/clinicExport.ts` (FAKE_CLINIC_EXPORT, FAKE_EXPORT_IDENTIFIERS) plus failing tests for bugs 1 to 4 in `lib/planFilter.export.test.ts`, including the outgoing-request check.
+- Task 46: filter fixes for bugs 1 to 4 in `lib/planFilter.ts`; all old filter tests still pass.
+- Task 47: dose_log DELETE policy migration plus PGlite checks.
+- Task 48: handle_new_user revoke migration plus PGlite checks. The harness setup moves to `scripts/test-migration/base.mjs`; the new script is `scripts/test-migration/fix-round.mjs`.
+- Task 49: 18+ confirmation at sign-up (`app/login/page.tsx`, `lib/signUp.ts` helper for the metadata), with tests.
+- Task 50: shared-family wording in `docs/privacy-policy-draft.md`, `lib/privacyPolicy.ts` and the Delete Account sheet, with tests.
+- Task 51: `lib/server/parseCore.ts` extraction; route and prompt tests read the new file.
+- Task 52: run the filtered fixture through `parseScheduleText` and compare every food, dose, medication and date with the note.

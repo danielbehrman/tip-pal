@@ -28,6 +28,11 @@ const KEEP_HEADER = [
 ]
 // Headers whose content never leaves the phone, even if a keep word also matches.
 const DROP_HEADER = [
+  // Fix round bug 1: the portal's prescription history, not the plan's own medications.
+  /\b(?:current|home|active|outpatient)\s+medications?\b/i, /\bmedications?\s+administered\b/i,
+  /\bmedications?\s+(?:list|history|reconciliation)\b/i, /\bprescriptions?\b/i,
+  // Fix round bug 3.
+  /\bconsiderations?\b/i, /\bprecautions?\b/i,
   /\bscenario\b/i, /\bemergency\b/i, /\bepinephrine\b/i, /\bepi-?pen\b/i, /\banaphyla/i,
   /\bassessment\b/i, /\bplan of care\b/i, /\bhistory\b/i, /\bnotes?\b/i, /\bsummary\b/i,
   /\bimpression\b/i, /\bdiagnos/i, /\bvitals?\b/i, /\bobservation\b/i, /\bsubjective\b/i,
@@ -35,7 +40,10 @@ const DROP_HEADER = [
   /\binsurance\b/i, /\bsignature\b/i, /\bsigned\b/i, /\binstructions?\b/i, /\bcomments?\b/i,
 ]
 // A line that names the next visit or appointment. Kept wherever it appears, with its date.
-const NEXT_VISIT = /\b(?:next\s+(?:visit|appointment|appt)|follow[-\s]?up(?:\s+(?:visit|appointment))?|return\s+visit)\b/i
+// "Follow up" counts only at the start of a line, so "Pulmonary Follow-Up" is not a visit.
+const NEXT_VISIT = /\b(?:next\s+(?:visit|appointment|appt)|return\s+visit)\b|^[\s\-•*>]*follow[-\s]?up\b/i
+// Fix round bug 2: the portal's Reminders table gives the appointment as "on or around <date>".
+const AROUND_DATE = /\bon\s+or\s+around\s+(\d{1,2}\/\d{1,2}\/\d{2,4}|\d{4}-\d{1,2}-\d{1,2}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4})/i
 
 // Labels whose values identify a person or a record. The whole line is dropped,
 // and for name labels the words are remembered and removed from kept lines.
@@ -74,16 +82,41 @@ function wordCount(s: string): number {
 
 type HeaderKind = "keep" | "drop" | null
 
-function classifyHeader(line: string): HeaderKind {
-  const h = headerText(line)
+/** A keep word counts only near the start, so "APPLY ... TWICE DAILY" is not a food section. */
+function hasKeepWord(h: string): boolean {
+  return KEEP_HEADER.some(r => {
+    const m = r.exec(h)
+    return !!m && wordCount(h.slice(0, m.index)) < 3
+  })
+}
+
+/** Keep or drop by the word lists alone (no all-caps or colon guess). */
+function classifyByWords(h: string): HeaderKind {
   if (!h || wordCount(h) > 8 || DOSE.test(h)) return null
   if (DROP_HEADER.some(r => r.test(h))) return "drop"
-  if (KEEP_HEADER.some(r => r.test(h))) {
-    // "Week 1: 50 mg" style rows are not headers; DOSE caught those. A bare
-    // "Week 2" row inside a treatment section is not a header either.
-    if (/^week\s+\d+$/i.test(h)) return null
-    return "keep"
-  }
+  // "Week 1: 50 mg" style rows are not headers; DOSE caught those. A bare
+  // "Week 2" row inside a treatment section is not a header either.
+  if (hasKeepWord(h)) return /^week\s+\d+$/i.test(h) ? null : "keep"
+  return null
+}
+
+/** Fix round bug 4: "Recommended Foods (3-5x) times a week: 1 Apple, 1 Pear" starts a section. */
+function inlineHeader(line: string): { kind: "keep" | "drop"; header: string } | null {
+  const i = line.indexOf(":")
+  if (i <= 0) return null
+  const header = headerText(line.slice(0, i))
+  const kind = classifyByWords(header)
+  return kind ? { kind, header } : null
+}
+
+function classifyHeader(line: string): HeaderKind {
+  // The skip rules ("Please skip SLIT, Maintenance Food and Treatment Foods for:") are not schedule content.
+  if (/^[\s*]*please\s+skip\b.*:\s*$/i.test(line)) return "drop"
+  const h = headerText(line)
+  if (!h || wordCount(h) > 8 || DOSE.test(h)) return null
+  const byWords = classifyByWords(h)
+  if (byWords) return byWords
+  if (/^week\s+\d+$/i.test(h)) return null
   const letters = h.replace(/[^A-Za-z]/g, "")
   const isAllCaps = letters.length >= 3 && letters === letters.toUpperCase()
   const endsWithColon = /:\s*$/.test(line)
@@ -143,10 +176,19 @@ export function filterPlanText(raw: string, opts: { knownNames: string[] }): Fil
   let section: "keep" | "drop" = "drop"
   let kept = 0
   let nonBlank = 0
+  let appointment: { text: string; time: number } | null = null
 
   for (const line of lines) {
     if (!line.trim()) continue
     nonBlank++
+
+    const around = line.match(AROUND_DATE)
+    if (around) {
+      // Only the phrase and date leave the device, never the rest of the line.
+      const time = Date.parse(around[1]) || Number.MAX_SAFE_INTEGER
+      if (!appointment || time < appointment.time) appointment = { text: `on or around ${around[1]}`, time }
+      continue
+    }
 
     if (NEXT_VISIT.test(line) && !ID_LABEL.test(line)) {
       const s = scrub(line, names, true)
@@ -154,6 +196,19 @@ export function filterPlanText(raw: string, opts: { knownNames: string[] }): Fil
       continue
     }
     if (ID_LABEL.test(line)) continue
+
+    const inline = classifyHeader(line) ? null : inlineHeader(line)
+    if (inline) {
+      section = inline.kind
+      if (inline.kind === "keep") {
+        const s = scrub(line, names, false)
+        sections.push(inline.header)
+        if (out.length) out.push("")
+        out.push(s)
+        kept++
+      }
+      continue
+    }
 
     const kind = classifyHeader(line)
     if (kind) {
@@ -177,5 +232,6 @@ export function filterPlanText(raw: string, opts: { knownNames: string[] }): Fil
   }
 
   if (sections.length === 0) return { ok: false, reason: "no-sections" }
+  if (appointment) { if (out.length) out.push(""); out.push(`Next appointment: ${appointment.text}`); kept++ }
   return { ok: true, text: out.join("\n").trim(), sections, keptLines: kept, droppedLines: nonBlank - kept }
 }
