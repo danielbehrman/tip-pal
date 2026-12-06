@@ -701,7 +701,7 @@ export default function SettingsPage() {
         {confirmingDelete && (
           <ConfirmSheet
             message="Delete your account?"
-            detail="This permanently deletes your sign-in, your schedule, dosing history, positions, groups and photo. If someone else shares this family, only your sign-in is removed and the family's data stays for them. This cannot be undone."
+            detail="This permanently deletes your sign-in, your schedule, dosing history, positions, groups and photo. If you share this family with another account, only your own sign-in is removed. The family's schedule, history, name and photo stay for them. This cannot be undone."
             confirmLabel="Delete account"
             cancelLabel="Keep account"
             busy={deleting}

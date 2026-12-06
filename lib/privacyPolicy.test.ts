@@ -53,3 +53,15 @@ describe("D13: privacy page matches the draft", () => {
     expect(readFileSync(join(__dirname, "..", "app", "login", "page.tsx"), "utf8")).toContain('href="/privacy"')
   })
 })
+
+describe("bug 7: shared family on delete", () => {
+  const SHARED = "If you share a family with another account, deleting your account removes only your own sign-in. The family's schedule, history, name and photo stay for the other account until the last member deletes their account."
+  it("the policy says only your own sign-in is removed in a shared family", () => {
+    expect(policyText()).toContain(SHARED)
+    expect(policyText()).toContain("delete your account and all its data, in Settings or by email (in a shared family, only your own sign-in is removed)")
+  })
+  it("the Delete Account sheet says the same", () => {
+    const settings = readFileSync(join(__dirname, "..", "app", "settings", "page.tsx"), "utf8")
+    expect(settings).toContain("If you share this family with another account, only your own sign-in is removed. The family's schedule, history, name and photo stay for them.")
+  })
+})

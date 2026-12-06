@@ -94,7 +94,10 @@ export const PRIVACY_SECTIONS: Section[] = [
   },
   {
     heading: "How long we keep it",
-    blocks: [{ kind: "p", text: "We keep your data until you delete it. You can delete your account and all its data in Settings." }],
+    blocks: [
+      { kind: "p", text: "We keep your data until you delete it. You can delete your account and all its data in Settings." },
+      { kind: "p", text: "If you share a family with another account, deleting your account removes only your own sign-in. The family's schedule, history, name and photo stay for the other account until the last member deletes their account." },
+    ],
   },
   {
     heading: "Your choices and rights",
@@ -105,7 +108,7 @@ export const PRIVACY_SECTIONS: Section[] = [
         items: [
           "confirm what we hold about you and get a copy, including a list of who it was shared with",
           "correct it",
-          "delete your account and all its data, in Settings or by email",
+          "delete your account and all its data, in Settings or by email (in a shared family, only your own sign-in is removed)",
           "withdraw your consent",
         ],
       },
