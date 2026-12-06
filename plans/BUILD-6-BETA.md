@@ -106,3 +106,16 @@ Each bug is logged in BRIEF.md Carry Forward with its diagnosis. Filter fixes ar
 - Task 50: shared-family wording in `docs/privacy-policy-draft.md`, `lib/privacyPolicy.ts` and the Delete Account sheet, with tests.
 - Task 51: `lib/server/parseCore.ts` extraction; route and prompt tests read the new file.
 - Task 52: run the filtered fixture through `parseScheduleText` and compare every food, dose, medication and date with the note.
+
+### Fix round outcome (2026-12-06)
+All eight bugs fixed on local main. Tests: 548 passing, typecheck clean, production web build passes, PGlite 40/40 and 15/15. Neither new migration is applied.
+
+Reviewer notes (accepted, logged): a keep word must sit in the first three words of a header, so an unusual header such as "Foods to give 3 times per week" would fall back to the all-caps and colon rules. "Considerations" is a broad drop word. The appointment date is sent only when the paste has at least one food or medication section, the same rule as the next-visit line.
+
+Real parse path (Task 52, `scripts/parse-fixture.ts`, model claude-sonnet-4-6, run twice, identical results) on the filtered fake export:
+- Matches the note: 4 daily foods with doses and CAPPED flags; 5 weekly foods with counts (flax "Crush before serving"); both treatment foods' four weeks with doses, units and the final week; 6 recommended foods with doses and "3-5"; Zyrtec 5 mg and Flovent 2 puffs; next visit 7; appointment date 2026-06-19 from "on or around 06/19/2026".
+- Filled in where the note says nothing: weekly units "nut"/"nuts" (the note gives only counts, for example "Pine Nut (20)"); unit "whole" for 1 Apple and 1 Pear; Zyrtec frequency "once daily" (the note gives none); visitNumber "6", inferred from "Next visit: (Visit #7)" because the note never states the current visit.
+- Lost: "(Crushed)" on Sunflower Seed in recommended foods (that list has no prep-note field).
+- No food, dose, medication or date differs from the note.
+
+Release order from here (each step needs the Project Owner's go): UI sign-off; apply `20261206_dose_log_delete_policy.sql` and `20261206_revoke_handle_new_user.sql` (either order; they are independent) and verify read-only; push main; confirm the deploy is READY on the pushed commit and smoke test on the test account; bump to build 6, build:native and checks, open Xcode; Project Owner archives and uploads.
