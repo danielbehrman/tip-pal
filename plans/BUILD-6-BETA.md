@@ -119,3 +119,22 @@ Real parse path (Task 52, `scripts/parse-fixture.ts`, model claude-sonnet-4-6, r
 - No food, dose, medication or date differs from the note.
 
 Release order from here (each step needs the Project Owner's go): UI sign-off; apply `20261206_dose_log_delete_policy.sql` and `20261206_revoke_handle_new_user.sql` (either order; they are independent) and verify read-only; push main; confirm the deploy is READY on the pushed commit and smoke test on the test account; bump to build 6, build:native and checks, open Xcode; Project Owner archives and uploads.
+
+## Bug 9 (Project Owner, 2026-12-07): Task 53, medications kept on Re-parse / New Cycle
+
+Diagnosis: see BRIEF bug 9. `handleConfirm` saved the parse's medication list as is; the review screen did not show medications.
+
+### Decisions (recommended option taken)
+34. Medications are compared by name (case, brackets and extra words after a whole-word prefix ignored, e.g. "Zyrtec" = "zyrtec (cetirizine)"). Each pair is kept, changed (dose, unit or frequency differs; a blank field in the parse is not a change; "5 mg" = dose "5" + unit "mg"), missing from the new plan, or new in the plan.
+35. Defaults keep the current list: a changed dose keeps the current dose, a missing medication stays, a new medication is not added. Each is a checkbox on the review screen ("Use new: ...", "Remove", "Add"). Exception: a family with no medications gets the plan's medications added by default, because there is nothing to keep.
+36. Choosing a new dose keeps the current medication name, so the daily check-mark keys (`morning-med-<name>`) still match.
+37. The badge on each row shows what Confirm will save (Kept / Updated / Removed / New / Not added), not what the parse found.
+38. The intro list gains "Your medications stay the same unless you change them on the review screen". No database change; the family's current medication list is not touched by this fix.
+
+### Task 53
+- `lib/medications.ts`: `compareMedications`, `defaultMedChoices`, `resolveMedications`, `medNamesMatch`, `medDiffers`, `medLine`.
+- `components/NewCycleFlow.tsx`: Medications card on the review screen; `handleConfirm` saves `{ ...parsedSchedule, medications: resolveMedications(medRows, medChoices) }`.
+- Tests: `lib/medications.test.ts` (13).
+
+### Outcome (2026-12-07)
+561 tests passing, typecheck clean. Reviewer: the only other schedule writes are Edit foods (user edits) and Setup (only when there is no schedule), so Re-parse / New Cycle was the only path that could drop medications. Needs UI sign-off on the review card.

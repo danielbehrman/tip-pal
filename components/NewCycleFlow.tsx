@@ -22,6 +22,7 @@ import FoodPositionStepper, { FoodPositionEntry } from "@/components/FoodPositio
 import { resolveUpcomingVisit, formatVisit } from "@/lib/visitNumber"
 import { pruneGroups, groupRemovalMessage } from "@/lib/groups"
 import PlanParser from "@/components/PlanParser"
+import { compareMedications, defaultMedChoices, resolveMedications, medLine, MedRow } from "@/lib/medications"
 
 type View = "confirm" | "paste" | "loading" | "review" | "confirming" | "position" | "success" | "error"
 
@@ -82,6 +83,8 @@ export default function NewCycleFlow({ variant }: { variant: "new-cycle" | "re-p
   const [storedGroups, setStoredGroups] = useState<FoodGroup[] | null>(null)
   // Build 6: if the stored visit could not be read, Confirm leaves visit_number unchanged.
   const [visitLoadFailed, setVisitLoadFailed] = useState(false)
+  // Fix round bug 9: medications stay unless the user opts in to each change.
+  const [medChoices, setMedChoices] = useState<Record<string, boolean>>({})
 
   useEffect(() => {
     async function init() {
@@ -117,20 +120,23 @@ export default function NewCycleFlow({ variant }: { variant: "new-cycle" | "re-p
   function handleParsed(schedule: ParsedSchedule) {
     setParsedSchedule(schedule)
     setAppointmentDate(schedule.appointmentDate ?? "")
+    setMedChoices(defaultMedChoices(compareMedications(currentSchedule?.medications, schedule.medications)))
     setView("review")
   }
 
   // Slice 2a: one rule for Re-parse and New Cycle (both reset the cycle).
   const upcoming = parsedSchedule && !visitLoadFailed ? resolveUpcomingVisit(parsedSchedule.nextVisitNumber, previousVisit) : null
   const groupPrune = parsedSchedule && storedGroups ? pruneGroups(storedGroups, parsedSchedule) : null
+  const medRows: MedRow[] = parsedSchedule ? compareMedications(currentSchedule?.medications, parsedSchedule.medications) : []
 
   async function handleConfirm() {
     if (!parsedSchedule) return
     setView("confirming")
+    const toSave: ParsedSchedule = { ...parsedSchedule, medications: resolveMedications(medRows, medChoices) }
     try {
       await archiveAndStartNewCycle(
         currentSchedule,
-        parsedSchedule,
+        toSave,
         visitLoadFailed ? undefined : (upcoming?.value ?? null),
         appointmentDate || null,
         groupPrune ? groupPrune.kept : null
@@ -274,6 +280,7 @@ export default function NewCycleFlow({ variant }: { variant: "new-cycle" | "re-p
               {[
                 "All foods (treatment, maintenance, weekly) are replaced with the new plan of care",
                 "Position resets to Week 1, Day 1",
+                "Your medications stay the same unless you change them on the review screen",
                 "Your full dosing history is preserved",
                 "Visit number updates to the new plan",
               ].map((item, i) => (
@@ -423,6 +430,58 @@ export default function NewCycleFlow({ variant }: { variant: "new-cycle" | "re-p
                       <DiffBadge kind="removed" detail="Not in new plan" />
                     </div>
                   ))}
+                </div>
+              </div>
+            )}
+
+            {/* Medications (fix round bug 9): kept unless the user opts in to a change */}
+            {medRows.length > 0 && (
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--color-text-secondary)" }}>
+                  Medications
+                </p>
+                <p className="text-xs mb-2" style={{ color: "var(--color-text-secondary)" }}>
+                  Your medications stay as they are unless you choose a change below.
+                </p>
+                <div className="bg-white rounded-xl overflow-hidden" style={{ border: "0.5px solid var(--color-primary-border)" }}>
+                  {medRows.map((row, i) => {
+                    const on = medChoices[row.key] ?? row.defaultApply
+                    const shown = row.current ?? row.parsed!
+                    const choice =
+                      row.status === "changed" ? { label: `Use new: ${medLine(row.parsed!)}`, note: `Now: ${medLine(row.current!)}` }
+                      : row.status === "missing" ? { label: "Remove", note: "Not in the new plan" }
+                      : row.status === "new" ? { label: "Add", note: `New in this plan: ${medLine(row.parsed!)}` }
+                      : null
+                    return (
+                      <div
+                        key={row.key}
+                        className="flex flex-col gap-1 px-4 py-3"
+                        style={{ borderBottom: i < medRows.length - 1 ? "0.5px solid var(--color-primary-border)" : undefined }}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm" style={{ color: "var(--color-text-primary)" }}>{shown.name}</span>
+                          {/* The badge shows what Confirm will save */}
+                          {row.status === "new"
+                            ? (on ? <DiffBadge kind="new" /> : <span className="text-xs shrink-0" style={{ color: "var(--color-text-secondary)" }}>Not added</span>)
+                            : <DiffBadge kind={!on ? "kept" : row.status === "changed" ? "updated" : "removed"} />}
+                        </div>
+                        <span className="text-xs" style={{ color: "var(--color-text-secondary)" }}>
+                          {choice ? choice.note : medLine(shown)}
+                        </span>
+                        {choice && (
+                          <label className="flex items-center gap-2 text-sm" style={{ color: "var(--color-text-primary)" }}>
+                            <input
+                              type="checkbox"
+                              checked={on}
+                              disabled={view === "confirming"}
+                              onChange={e => setMedChoices(prev => ({ ...prev, [row.key]: e.target.checked }))}
+                            />
+                            {choice.label}
+                          </label>
+                        )}
+                      </div>
+                    )
+                  })}
                 </div>
               </div>
             )}
