@@ -57,6 +57,10 @@ function RowDivider() {
   return <div style={{ height: "0.5px", background: "var(--color-primary-border)", marginLeft: 16 }} />
 }
 
+const DELETED_EMAIL_SENT = "We sent a confirmation to your email address."
+// The deletion is complete either way; the email is best effort.
+const DELETED_EMAIL_NOT_SENT = "We couldn't send the confirmation email, but your account and data are deleted."
+
 export default function SettingsPage() {
   const router = useRouter()
   const [loading, setLoading] = useState(true)
@@ -78,6 +82,7 @@ export default function SettingsPage() {
   const [subscribing, setSubscribing] = useState(false)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [deletedResult, setDeletedResult] = useState<{ emailSent: boolean } | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
@@ -269,8 +274,7 @@ export default function SettingsPage() {
     setDeleting(true)
     setDeleteError(null)
     try {
-      await deleteAccount()
-      router.replace("/login")
+      setDeletedResult(await deleteAccount())
     } catch (err) {
       setDeleteError(err instanceof Error ? err.message : "Couldn't delete your account. Try again.")
       setDeleting(false)
@@ -351,6 +355,25 @@ export default function SettingsPage() {
   }
 
   if (loading) return null
+
+  // After Delete account succeeds: say it is done and whether the email went out.
+  if (deletedResult) {
+    return (
+      <div className="flex flex-col min-h-screen items-center justify-center px-6 gap-4" style={{ background: "var(--color-bg)" }}>
+        <h1 className="text-xl font-semibold" style={{ color: "var(--color-text-primary)" }}>Your account has been deleted</h1>
+        <p className="text-sm text-center" style={{ color: "var(--color-text-secondary)" }}>
+          {deletedResult.emailSent ? DELETED_EMAIL_SENT : DELETED_EMAIL_NOT_SENT}
+        </p>
+        <button
+          className="w-full py-4 text-white text-base font-semibold rounded-xl"
+          style={{ background: "var(--color-primary-mid)" }}
+          onClick={() => router.replace("/login")}
+        >
+          Done
+        </button>
+      </div>
+    )
+  }
 
   return (
     <div className="flex flex-col min-h-screen" style={{ background: "var(--color-bg)" }}>
@@ -665,7 +688,42 @@ export default function SettingsPage() {
           </div>
         )}
 
-        {/* Account */}
+        {/* Legal */}
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--color-text-secondary)" }}>
+            Legal
+          </p>
+          <div
+            className="bg-white rounded-xl overflow-hidden"
+            style={{ border: "0.5px solid var(--color-primary-border)" }}
+          >
+            <Link href="/privacy" className="flex items-center justify-between px-4 py-3">
+              <span className="text-sm" style={{ color: "var(--color-text-primary)" }}>Privacy policy</span>
+              <span style={{ color: "var(--color-text-muted)" }}>›</span>
+            </Link>
+            <RowDivider />
+            <Link href="/disclaimer" className="flex items-center justify-between px-4 py-3">
+              <span className="text-sm" style={{ color: "var(--color-text-primary)" }}>Medical disclaimer</span>
+              <span style={{ color: "var(--color-text-muted)" }}>›</span>
+            </Link>
+          </div>
+        </div>
+
+        {saveError && (
+          <p className="text-sm" style={{ color: "#dc2626" }}>{saveError}</p>
+        )}
+
+        {/* Save */}
+        <button
+          className="w-full py-4 text-white text-base font-semibold rounded-xl disabled:opacity-50"
+          style={{ background: "var(--color-primary-mid)" }}
+          onClick={saveOtherFields}
+          disabled={saving}
+        >
+          {saved ? "Saved ✓" : saving ? "Saving…" : "Save"}
+        </button>
+
+        {/* Account: last section, so Delete account is at the bottom of Settings (App Store 5.1.1(v)) */}
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--color-text-secondary)" }}>
             Account
@@ -709,41 +767,6 @@ export default function SettingsPage() {
             onCancel={() => setConfirmingDelete(false)}
           />
         )}
-
-        {/* Legal */}
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--color-text-secondary)" }}>
-            Legal
-          </p>
-          <div
-            className="bg-white rounded-xl overflow-hidden"
-            style={{ border: "0.5px solid var(--color-primary-border)" }}
-          >
-            <Link href="/privacy" className="flex items-center justify-between px-4 py-3">
-              <span className="text-sm" style={{ color: "var(--color-text-primary)" }}>Privacy policy</span>
-              <span style={{ color: "var(--color-text-muted)" }}>›</span>
-            </Link>
-            <RowDivider />
-            <Link href="/disclaimer" className="flex items-center justify-between px-4 py-3">
-              <span className="text-sm" style={{ color: "var(--color-text-primary)" }}>Medical disclaimer</span>
-              <span style={{ color: "var(--color-text-muted)" }}>›</span>
-            </Link>
-          </div>
-        </div>
-
-        {saveError && (
-          <p className="text-sm" style={{ color: "#dc2626" }}>{saveError}</p>
-        )}
-
-        {/* Save */}
-        <button
-          className="w-full py-4 text-white text-base font-semibold rounded-xl disabled:opacity-50"
-          style={{ background: "var(--color-primary-mid)" }}
-          onClick={saveOtherFields}
-          disabled={saving}
-        >
-          {saved ? "Saved ✓" : saving ? "Saving…" : "Save"}
-        </button>
 
         {/* Version */}
         <p className="text-center text-xs" style={{ color: "var(--color-text-muted)" }}>

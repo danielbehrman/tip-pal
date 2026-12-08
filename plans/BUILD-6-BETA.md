@@ -138,3 +138,28 @@ Diagnosis: see BRIEF bug 9. `handleConfirm` saved the parse's medication list as
 
 ### Outcome (2026-12-07)
 561 tests passing, typecheck clean. Reviewer: the only other schedule writes are Edit foods (user edits) and Setup (only when there is no schedule), so Re-parse / New Cycle was the only path that could drop medications. Needs UI sign-off on the review card.
+
+## Account deletion email and required email verification (Project Owner, 2026-12-08): Tasks 54-55
+
+### Decisions
+39. Shared family (Project Owner's answer, 2026-12-08): keep decision 18. The last member's deletion wipes the whole family; a member who leaves a shared family removes only their own sign-in.
+40. Email service: Resend (Project Owner's choice), called over HTTPS from `lib/server/email.ts`, no new package. Env vars on Vercel: `RESEND_API_KEY` (secret) and `MAIL_FROM` (e.g. `Tip Pal <no-reply@your-domain>`). Without them the email is skipped.
+41. The confirmation email never blocks deletion (App Store 5.1.1(v)): the route reads the address first, deletes everything and the sign-in, then sends. A failed or skipped send returns `emailSent: false`; the app shows "Your account has been deleted" with "We couldn't send the confirmation email, but your account and data are deleted." No retry of the email is offered, because the account no longer exists; a failed deletion step still shows its own error and can be retried as before.
+42. Delete account moves to the bottom of Settings: the Account section (Sign out, Delete account) is now after Legal and Save, just above the version line. The confirm sheet is unchanged.
+43. Email verification: Supabase's Confirm email setting is the gate (Project Owner turns it on). The app adds a second layer: `getSession` treats a session without `email_confirmed_at` as signed out, and sign in / sign up with an unconfirmed email sign out and show the confirm step. All 3 production users are confirmed (read-only count, 2026-12-08), so nobody is locked out. The server routes do not check confirmation themselves; with Confirm email on, no unconfirmed user gets a token.
+44. Privacy policy: Resend added to "Who processes your data" with "Resend keeps sent emails and their logs for 30 days" (resend.com/security/gdpr, checked 2026-12-08; added to the pre-publish checklist). The row lists sign-up and reset emails too, which is true once Resend is Supabase's SMTP.
+
+### Tasks
+- Task 54: `lib/server/email.ts` (deletionEmail, sendEmail); route sends after deleteUser and returns emailSent; `deleteAccount()` returns `{ emailSent }`; Settings deleted screen; Account section moved last. Tests in `lib/accountDeletion.test.ts`.
+- Task 55: `lib/emailVerified.ts`; `getSession` and login gate. Tests in the same file. Two older source tests updated to the new code shape.
+
+### Project Owner setup (manual; never paste keys into chat)
+1. Resend: create the account, add your sending domain, and add its SPF and DKIM DNS records plus a DMARC record (for example `v=DMARC1; p=none; rua=mailto:<you>`), then wait for Resend to show the domain verified.
+2. Resend: create an API key with sending access only.
+3. Vercel (production): add `RESEND_API_KEY` (sensitive) and `MAIL_FROM`.
+4. Supabase dashboard → Authentication → SMTP: host `smtp.resend.com`, port 465, user `resend`, password = the API key, sender = the same address as MAIL_FROM. This lifts Supabase's built-in email limit.
+5. Supabase → Authentication → Sign In / Providers → Email: Confirm email ON.
+6. Free tier: 100 emails a day (resets 00:00 UTC) and 3,000 a month; over the cap, sends fail with 429. Deletion still completes; sign-up and reset emails would wait until the next day.
+
+### Outcome (2026-12-08)
+575 tests passing, typecheck clean, production web build passes. Needs UI sign-off: Settings order, the deleted screen and its two messages. Release: the email needs the pushed server route plus steps 1-5; the Settings and login changes ship in build 6.

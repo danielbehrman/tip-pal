@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { corsHeaders, preflight } from "@/lib/server/cors"
 import { adminClient, bearerToken } from "@/lib/server/auth"
+import { deletionEmail, sendEmail } from "@/lib/server/email"
 
 export async function OPTIONS(req: NextRequest) {
   return preflight(req)
@@ -10,6 +11,8 @@ export async function OPTIONS(req: NextRequest) {
 // 1. photos, 2. push subscriptions, 3. the family's data (only when no other
 // member remains) or just this user's profile, 4. the sign-in itself.
 // A retry after step 3 has no profile, so the profile is optional here.
+// 5. A confirmation email, best effort, only after the sign-in is gone: a failed
+// email never blocks or undoes the deletion; the app is told whether it was sent.
 export async function POST(req: NextRequest) {
   const cors = corsHeaders(req)
   const fail = (status: number, error: string) => NextResponse.json({ error }, { status, headers: cors })
@@ -21,6 +24,7 @@ export async function POST(req: NextRequest) {
   const { data: userData, error: userError } = await admin.auth.getUser(token)
   if (userError || !userData.user) return fail(401, "Sign in required")
   const userId = userData.user.id
+  const email = userData.user.email ?? ""
 
   const { data: profile } = await admin.from("profiles").select("family_id").eq("id", userId).maybeSingle()
   const familyId = (profile?.family_id as string | undefined) ?? null
@@ -59,5 +63,6 @@ export async function POST(req: NextRequest) {
   const { error: delError } = await admin.auth.admin.deleteUser(userId)
   if (delError) return fail(500, "Your data was deleted, but your sign-in was not. Try again to finish.")
 
-  return NextResponse.json({ deleted: true, familyDeleted }, { headers: cors })
+  const emailResult = await sendEmail(deletionEmail(email, familyDeleted))
+  return NextResponse.json({ deleted: true, familyDeleted, emailSent: emailResult === "sent" }, { headers: cors })
 }

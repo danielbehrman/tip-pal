@@ -45,7 +45,10 @@ Anthropic deletes API inputs and outputs within 30 days by default. It may keep 
 | Supabase | Database, sign in, photo storage | Everything in the table above |
 | Vercel | Runs our website and server | Requests to the server, including plan text during parsing and photos during upload |
 | Anthropic | Reads pasted plan text | Only the previewed plan text |
+| Resend | Sends account emails (confirm your address, reset your password, account deleted) | Your email address and the email's text |
 | Your browser's push service (web only) | Delivers reminders | Reminder messages, which can include your child's first name |
+
+Resend keeps sent emails and their logs for 30 days.
 
 We share data with no one else, unless the law requires it. We do not sell it.
 
@@ -93,4 +96,5 @@ daniel@behrman.dev
 - [ ] Delete Account in Settings removes everything, including photo storage
 - [ ] Confirm your Anthropic account has default retention and no data sharing or training opt-in
 - [ ] Confirm what Supabase backups exist on your plan
+- [ ] Resend retention (30 days for sent emails and logs on Free, Pro and Scale) checked against resend.com/security/gdpr on 2026-12-08; recheck before publishing
 - [ ] Someone qualified reviews this against Washington's My Health My Data Act

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import Image from "next/image"
 import Link from "next/link"
 import { getSession, getClient } from "@/lib/supabase"
+import { isEmailConfirmed } from "@/lib/emailVerified"
 import { classifySignInError, signInErrorText } from "@/lib/authMessages"
 import { AI_CONSENT_TEXT } from "@/lib/consent"
 import { signUpMetadata, ADULT_LABEL, ADULT_REQUIRED_TEXT } from "@/lib/signUp"
@@ -50,7 +51,15 @@ export default function LoginPage() {
     setLoading(true)
     setError(null)
     setUnconfirmed(false)
-    const { error } = await getClient().auth.signInWithPassword({ email, password })
+    const { data: signIn, error } = await getClient().auth.signInWithPassword({ email, password })
+    // Email verification required: a sign-in with an unconfirmed email is signed out again.
+    if (!error && !isEmailConfirmed(signIn.user)) {
+      await getClient().auth.signOut().catch(() => {})
+      setUnconfirmed(true)
+      setError(signInErrorText("unconfirmed"))
+      setLoading(false)
+      return
+    }
     if (error) {
       const problem = classifySignInError(error)
       setUnconfirmed(problem === "unconfirmed")
@@ -81,7 +90,11 @@ export default function LoginPage() {
     }
     setLoading(false)
     // Task 34: with email confirmation on there is no session yet, so say so instead of opening setup.
-    if (!data.session) { setMode("check-email"); return }
+    if (!data.session || !isEmailConfirmed(data.user)) {
+      if (data.session) await getClient().auth.signOut().catch(() => {})
+      setMode("check-email")
+      return
+    }
     router.replace("/setup")
   }
 

@@ -1,4 +1,5 @@
 import { createClient, SupabaseClient, Session } from "@supabase/supabase-js"
+import { isEmailConfirmed } from "./emailVerified"
 import { ParsedSchedule, DoseState, DoseLogDay, FoodGroup, FoodProgress, ReactionRamp, PreviousRamp } from "./types"
 import { getCalendarPosition, todayDateString } from "./schedule"
 import { avatarPathFromStored } from "./avatar"
@@ -20,6 +21,8 @@ export function getClient(): SupabaseClient {
 
 export async function getSession(): Promise<Session | null> {
   const { data: { session } } = await getClient().auth.getSession()
+  // A session without a confirmed email counts as signed out, so every page sends it to /login.
+  if (session && !isEmailConfirmed(session.user)) return null
   return session
 }
 
@@ -282,7 +285,8 @@ export async function markOnboarded(): Promise<void> {
 }
 
 /** D12: deletes the account through the server (it needs the service role). */
-export async function deleteAccount(): Promise<void> {
+/** emailSent: whether the deletion confirmation email went out (best effort, never blocks deletion). */
+export async function deleteAccount(): Promise<{ emailSent: boolean }> {
   const token = await getAccessToken()
   const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? ""
   let res: Response
@@ -291,10 +295,11 @@ export async function deleteAccount(): Promise<void> {
   } catch {
     throw new Error("No connection. Nothing was deleted. Try again.")
   }
-  let data: { error?: string } = {}
+  let data: { error?: string; emailSent?: boolean } = {}
   try { data = await res.json() } catch {}
   if (!res.ok) throw new Error(data.error ?? "Couldn't delete your account. Try again.")
   await getClient().auth.signOut().catch(() => {})
+  return { emailSent: data.emailSent === true }
 }
 
 export async function fetchAppointmentDate(): Promise<string | null> {

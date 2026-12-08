@@ -57,7 +57,9 @@ describe("D12: Delete Account in Settings", () => {
     expect(settings).toMatch(/<ConfirmSheet[\s\S]*message="Delete your account\?"[\s\S]*confirmLabel="Delete account"/)
   })
   it("calls the server and goes to login afterwards", () => {
-    expect(settings).toMatch(/await deleteAccount\(\)\s*\n\s*router\.replace\("\/login"\)/)
+    // Task 54: a "deleted" screen first, whose Done goes to login.
+    expect(settings).toContain("setDeletedResult(await deleteAccount())")
+    expect(settings).toMatch(/onClick=\{\(\) => router\.replace\("\/login"\)\}/)
     expect(read("lib/supabase.ts")).toMatch(/\/api\/delete-account/)
   })
 })
