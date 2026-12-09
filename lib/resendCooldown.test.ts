@@ -68,3 +68,15 @@ describe("resend cooldown: both screens use it", () => {
     expect(src).toMatch(/setResend\(prev => afterResend\(prev, !!error, t\)\)/)
   })
 })
+
+describe("spam folder line on both confirm-email screens", () => {
+  const src = readFileSync(join(__dirname, "..", "app", "login", "page.tsx"), "utf8")
+  it("has the exact copy", async () => {
+    const { SPAM_FOLDER_TEXT } = await import("./resendCooldown")
+    expect(SPAM_FOLDER_TEXT).toBe("If you don't see it, check your spam or junk folder.")
+  })
+  it("sits under the existing text and above the resend button on both screens", () => {
+    expect(src).toMatch(/Open it to confirm your address, then sign in here\.\s*<\/p>\s*<p[^>]*>\{SPAM_FOLDER_TEXT\}<\/p>\s*\{renderResend\("Link sent again\."\)\}/)
+    expect(src).toMatch(/\{unconfirmed && \([\s\S]{0,40}<p[^>]*>\{SPAM_FOLDER_TEXT\}<\/p>\s*\{renderResend\("Link sent\. Check your email\."\)\}/)
+  })
+})

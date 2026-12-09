@@ -3,6 +3,7 @@
 // 60 seconds, with the time left in words; a failed send starts no wait.
 
 export const RESEND_COOLDOWN_SECONDS = 60
+export const SPAM_FOLDER_TEXT = "If you don't see it, check your spam or junk folder."
 
 export type ResendState = "idle" | "sending" | "sent" | "failed"
 

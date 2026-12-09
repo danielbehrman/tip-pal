@@ -9,7 +9,7 @@ import { isEmailConfirmed } from "@/lib/emailVerified"
 import { classifySignInError, signInErrorText } from "@/lib/authMessages"
 import { AI_CONSENT_TEXT } from "@/lib/consent"
 import { signUpMetadata, ADULT_LABEL, ADULT_REQUIRED_TEXT } from "@/lib/signUp"
-import { RESEND_IDLE, ResendStatus, afterResend, cooldownSecondsLeft, resendButtonView } from "@/lib/resendCooldown"
+import { RESEND_IDLE, ResendStatus, afterResend, cooldownSecondsLeft, resendButtonView, SPAM_FOLDER_TEXT } from "@/lib/resendCooldown"
 
 type Mode = "signin" | "signup" | "forgot" | "check-email"
 
@@ -200,6 +200,7 @@ export default function LoginPage() {
             )}
             {unconfirmed && (
               <>
+                <p className="text-sm" style={{ color: "var(--color-text-secondary)" }}>{SPAM_FOLDER_TEXT}</p>
                 {renderResend("Link sent. Check your email.")}
               </>
             )}
@@ -314,6 +315,7 @@ export default function LoginPage() {
             <p className="text-sm" style={{ color: "var(--color-text-secondary)" }}>
               We sent a link to {email}. Open it to confirm your address, then sign in here.
             </p>
+            <p className="text-sm" style={{ color: "var(--color-text-secondary)" }}>{SPAM_FOLDER_TEXT}</p>
             {renderResend("Link sent again.")}
             <button
               type="button"

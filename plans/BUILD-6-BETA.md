@@ -170,3 +170,4 @@ Free tier: 100 emails a day (resets 00:00 UTC) and 3,000 a month; over the cap, 
 
 ## Follow-up (Project Owner, 2026-12-09)
 - Resend cooldown: on the sign-up "Check your email" screen and the sign-in "Confirm your email first" screen, "Send the link again" is disabled for 60 seconds after a successful send, with "You can send it again in N seconds" under it (polite live region), then re-enabled. A failed send starts no wait. Each screen keeps its sent message ("Link sent again." / "Link sent. Check your email."); both now show "Sending…" while sending. Leaving the screen still resets the state. Logic in `lib/resendCooldown.ts`, tests in `lib/resendCooldown.test.ts`.
+- Spam folder line: "If you don't see it, check your spam or junk folder." under the existing text on both confirm-email screens (`SPAM_FOLDER_TEXT` in `lib/resendCooldown.ts`). Copy only.
