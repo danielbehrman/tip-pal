@@ -152,14 +152,18 @@ Diagnosis: see BRIEF bug 9. `handleConfirm` saved the parse's medication list as
 ### Tasks
 - Task 54: `lib/server/email.ts` (deletionEmail, sendEmail); route sends after deleteUser and returns emailSent; `deleteAccount()` returns `{ emailSent }`; Settings deleted screen; Account section moved last. Tests in `lib/accountDeletion.test.ts`.
 - Task 55: `lib/emailVerified.ts`; `getSession` and login gate. Tests in the same file. Two older source tests updated to the new code shape.
+- Review follow-up (2026-12-08): the deletion steps move unchanged from the route to `lib/server/deleteAccount.ts` (`deleteAccountData(admin, userId)`), so `lib/deleteAccount.data.test.ts` can run them against an in-memory database with production's cascades (profiles has no foreign key to auth.users). Tests: two-member family (one leaves, the family survives) and last member (everything wiped).
 
-### Project Owner setup (manual; never paste keys into chat)
-1. Resend: create the account, add your sending domain, and add its SPF and DKIM DNS records plus a DMARC record (for example `v=DMARC1; p=none; rua=mailto:<you>`), then wait for Resend to show the domain verified.
-2. Resend: create an API key with sending access only.
-3. Vercel (production): add `RESEND_API_KEY` (sensitive) and `MAIL_FROM`.
-4. Supabase dashboard → Authentication → SMTP: host `smtp.resend.com`, port 465, user `resend`, password = the API key, sender = the same address as MAIL_FROM. This lifts Supabase's built-in email limit.
-5. Supabase → Authentication → Sign In / Providers → Email: Confirm email ON.
-6. Free tier: 100 emails a day (resets 00:00 UTC) and 3,000 a month; over the cap, sends fail with 429. Deletion still completes; sign-up and reset emails would wait until the next day.
+### Project Owner setup (manual; never paste keys into chat; in this order)
+1. Resend: verify the sending domain (its SPF and DKIM DNS records, plus a DMARC record such as `v=DMARC1; p=none; rua=mailto:<you>`; wait until Resend shows it verified), then create an API key with sending access only.
+2. Vercel (production): add `RESEND_API_KEY` (sensitive) and `MAIL_FROM` (e.g. `Tip Pal <no-reply@your-domain>`).
+3. Supabase dashboard → Authentication → SMTP: host `smtp.resend.com`, port 465, user `resend`, password = the API key, sender = the same address as MAIL_FROM.
+4. Send a test sign-up email to a real inbox (a new throwaway account on the web app) and confirm it arrives, not in spam.
+5. Only then: Supabase → Authentication → Sign In / Providers → Email: Confirm email ON.
+
+Why this order: with Confirm email on and no working SMTP, new sign-ups fail or hit the built-in sender's limit, so nobody new can get in.
+
+Free tier: 100 emails a day (resets 00:00 UTC) and 3,000 a month; over the cap, sends fail with 429. Deletion still completes; sign-up and reset emails would wait until the next day.
 
 ### Outcome (2026-12-08)
 575 tests passing, typecheck clean, production web build passes. Needs UI sign-off: Settings order, the deleted screen and its two messages. Release: the email needs the pushed server route plus steps 1-5; the Settings and login changes ship in build 6.

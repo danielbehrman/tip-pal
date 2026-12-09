@@ -86,7 +86,8 @@ describe("D4: photo paths", () => {
 describe("routes: sign-in, family from the token, no logging", () => {
   const parse = read("app/api/parse-schedule/route.ts")
   const upload = read("app/api/upload-photo/route.ts")
-  const del = read("app/api/delete-account/route.ts")
+  // The deletion steps moved from the route to lib/server/deleteAccount.ts (review follow-up, 2026-12-08).
+  const del = read("lib/server/deleteAccount.ts")
   it("parse needs sign-in, consent, a rate check and a size cap, and returns only pickSchedule output", () => {
     expect(parse).toMatch(/requireUser\(req\.headers\.get\("authorization"\)\)/)
     expect(parse).toMatch(/ai_consent_version !== AI_CONSENT_VERSION/)

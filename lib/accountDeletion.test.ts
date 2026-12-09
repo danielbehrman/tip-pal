@@ -37,11 +37,13 @@ describe("Task 54: deletion confirmation email", () => {
 
 describe("Task 54: the email never blocks deletion", () => {
   const route = read("app", "api", "delete-account", "route.ts")
-  it("is sent only after the sign-in is deleted", () => {
-    expect(route.indexOf("sendEmail(")).toBeGreaterThan(route.indexOf("auth.admin.deleteUser(userId)"))
+  it("is sent only after the deletion, sign-in included, has succeeded", () => {
+    expect(read("lib", "server", "deleteAccount.ts")).toContain("auth.admin.deleteUser(userId)")
+    expect(route).toMatch(/if \(!result\.ok\) return fail\(500, result\.error\)/)
+    expect(route.indexOf("sendEmail(")).toBeGreaterThan(route.indexOf("if (!result.ok)"))
   })
   it("the address is read before the user is deleted", () => {
-    expect(route.indexOf("userData.user.email")).toBeLessThan(route.indexOf("auth.admin.deleteUser(userId)"))
+    expect(route.indexOf("userData.user.email")).toBeLessThan(route.indexOf("deleteAccountData(admin, userId)"))
   })
   it("the response reports emailSent, and no error path depends on it", () => {
     expect(route).toContain("emailSent: emailResult === \"sent\"")
