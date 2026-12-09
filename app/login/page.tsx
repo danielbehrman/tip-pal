@@ -9,6 +9,7 @@ import { isEmailConfirmed } from "@/lib/emailVerified"
 import { classifySignInError, signInErrorText } from "@/lib/authMessages"
 import { AI_CONSENT_TEXT } from "@/lib/consent"
 import { signUpMetadata, ADULT_LABEL, ADULT_REQUIRED_TEXT } from "@/lib/signUp"
+import { RESEND_IDLE, ResendStatus, afterResend, cooldownSecondsLeft, resendButtonView } from "@/lib/resendCooldown"
 
 type Mode = "signin" | "signup" | "forgot" | "check-email"
 
@@ -23,7 +24,19 @@ export default function LoginPage() {
   const [aiConsent, setAiConsent] = useState(false) // AI consent: unticked by default (D8)
   const [adultConfirmed, setAdultConfirmed] = useState(false) // fix round bug 6: required, unticked by default
   const [unconfirmed, setUnconfirmed] = useState(false)
-  const [resendState, setResendState] = useState<"idle" | "sending" | "sent" | "failed">("idle")
+  const [resend, setResend] = useState<ResendStatus>(RESEND_IDLE)
+  const [now, setNow] = useState(() => Date.now())
+
+  // Tick once a second only while a resend cooldown is running.
+  useEffect(() => {
+    if (cooldownSecondsLeft(resend.sentAt, Date.now()) === 0) return
+    const id = setInterval(() => {
+      const t = Date.now()
+      setNow(t)
+      if (cooldownSecondsLeft(resend.sentAt, t) === 0) clearInterval(id)
+    }, 1000)
+    return () => clearInterval(id)
+  }, [resend.sentAt])
 
   useEffect(() => {
     getSession().then((session) => {
@@ -37,13 +50,35 @@ export default function LoginPage() {
     setError(null)
     setForgotSent(false)
     setUnconfirmed(false)
-    setResendState("idle")
+    setResend(RESEND_IDLE)
   }
 
   async function handleResend() {
-    setResendState("sending")
+    setResend(prev => ({ ...prev, state: "sending" }))
     const { error } = await getClient().auth.resend({ type: "signup", email })
-    setResendState(error ? "failed" : "sent")
+    const t = Date.now()
+    setNow(t)
+    setResend(prev => afterResend(prev, !!error, t))
+  }
+
+  function renderResend(sentLabel: string) {
+    const view = resendButtonView(resend, now, sentLabel)
+    return (
+      <div className="flex flex-col gap-1">
+        <button
+          type="button"
+          onClick={handleResend}
+          disabled={view.disabled}
+          className="text-sm text-left font-medium disabled:opacity-60"
+          style={{ color: "var(--color-primary-mid)", minHeight: 44 }}
+        >
+          {view.label}
+        </button>
+        {view.countdown && (
+          <p className="text-xs" aria-live="polite" style={{ color: "var(--color-text-secondary)" }}>{view.countdown}</p>
+        )}
+      </div>
+    )
   }
 
   async function handleSignIn(e: React.FormEvent) {
@@ -164,18 +199,9 @@ export default function LoginPage() {
               <p className="text-sm" role="alert" style={{ color: "#dc2626" }}>{error}</p>
             )}
             {unconfirmed && (
-              <button
-                type="button"
-                onClick={handleResend}
-                disabled={resendState === "sending" || resendState === "sent"}
-                className="text-sm text-left font-medium disabled:opacity-60"
-                style={{ color: "var(--color-primary-mid)", minHeight: 44 }}
-              >
-                {resendState === "sent" ? "Link sent. Check your email."
-                  : resendState === "sending" ? "Sending…"
-                  : resendState === "failed" ? "Couldn't send. Tap to try again."
-                  : "Send the link again"}
-              </button>
+              <>
+                {renderResend("Link sent. Check your email.")}
+              </>
             )}
             <button
               type="submit"
@@ -288,15 +314,7 @@ export default function LoginPage() {
             <p className="text-sm" style={{ color: "var(--color-text-secondary)" }}>
               We sent a link to {email}. Open it to confirm your address, then sign in here.
             </p>
-            <button
-              type="button"
-              onClick={handleResend}
-              disabled={resendState === "sending" || resendState === "sent"}
-              className="text-sm text-left font-medium disabled:opacity-60"
-              style={{ color: "var(--color-primary-mid)", minHeight: 44 }}
-            >
-              {resendState === "sent" ? "Link sent again." : resendState === "failed" ? "Couldn't send. Tap to try again." : "Send the link again"}
-            </button>
+            {renderResend("Link sent again.")}
             <button
               type="button"
               className="w-full py-4 rounded-xl text-base font-semibold text-white"
