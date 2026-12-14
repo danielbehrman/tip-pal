@@ -11,6 +11,7 @@ import { AI_CONSENT_TEXT } from "@/lib/consent"
 import { signUpMetadata, ADULT_LABEL, ADULT_REQUIRED_TEXT } from "@/lib/signUp"
 import { RESEND_IDLE, ResendStatus, afterResend, cooldownSecondsLeft, resendButtonView, SPAM_FOLDER_TEXT } from "@/lib/resendCooldown"
 import { authRedirectUrl, RESET_PASSWORD_PATH, EMAIL_CONFIRMED_PATH } from "@/lib/appUrl"
+import { PASSWORD_HINT, passwordLengthError } from "@/lib/passwordRules"
 
 type Mode = "signin" | "signup" | "forgot" | "check-email"
 
@@ -112,6 +113,9 @@ export default function LoginPage() {
   async function handleSignUp(e: React.FormEvent) {
     e.preventDefault()
     if (!adultConfirmed) { setError(ADULT_REQUIRED_TEXT); return }
+    // Task 58: the length rule is checked here, so Supabase is not called with a short password.
+    const tooShort = passwordLengthError(password)
+    if (tooShort) { setError(tooShort); return }
     setLoading(true)
     setError(null)
     // D8: the sign-up answer travels as metadata; the new-user trigger stores it with the server time.
@@ -257,9 +261,11 @@ export default function LoginPage() {
               value={password}
               onChange={e => setPassword(e.target.value)}
               required
+              aria-describedby="signup-password-hint"
               className="w-full px-4 py-3 text-base rounded-xl outline-none"
               style={{ border: "0.5px solid var(--color-primary-border)", background: "#fff", color: "var(--color-text-primary)" }}
             />
+            <p id="signup-password-hint" className="text-sm -mt-2" style={{ color: "var(--color-text-secondary)" }}>{PASSWORD_HINT}</p>
             <label className="flex items-center gap-3 text-sm font-semibold" style={{ color: "var(--color-text-primary)", minHeight: 44 }}>
               <input
                 type="checkbox"
