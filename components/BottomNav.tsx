@@ -47,7 +47,7 @@ const TABS: Array<{ label: string; href: string; icon: ReactNode }> = [
   { label: "Settings", href: "/settings", icon: <SettingsIcon /> },
 ]
 
-const HIDDEN_ROUTES = new Set(["/login", "/setup", "/onboarding", "/", "/privacy", "/disclaimer"])
+const HIDDEN_ROUTES = new Set(["/login", "/setup", "/onboarding", "/", "/privacy", "/disclaimer", "/reset-password"])
 
 export default function BottomNav() {
   const pathname = usePathname()

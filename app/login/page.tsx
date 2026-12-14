@@ -10,6 +10,7 @@ import { classifySignInError, signInErrorText } from "@/lib/authMessages"
 import { AI_CONSENT_TEXT } from "@/lib/consent"
 import { signUpMetadata, ADULT_LABEL, ADULT_REQUIRED_TEXT } from "@/lib/signUp"
 import { RESEND_IDLE, ResendStatus, afterResend, cooldownSecondsLeft, resendButtonView, SPAM_FOLDER_TEXT } from "@/lib/resendCooldown"
+import { authRedirectUrl, RESET_PASSWORD_PATH } from "@/lib/appUrl"
 
 type Mode = "signin" | "signup" | "forgot" | "check-email"
 
@@ -39,6 +40,8 @@ export default function LoginPage() {
   }, [resend.sentAt])
 
   useEffect(() => {
+    // Task 56: "Request a new link" on an expired reset page opens the Forgot password form.
+    if (new URLSearchParams(window.location.search).get("forgot") === "1") setMode("forgot")
     getSession().then((session) => {
       if (session) router.replace("/daily")
     })
@@ -137,7 +140,7 @@ export default function LoginPage() {
     e.preventDefault()
     setLoading(true)
     setError(null)
-    const { error } = await getClient().auth.resetPasswordForEmail(email)
+    const { error } = await getClient().auth.resetPasswordForEmail(email, { redirectTo: authRedirectUrl(RESET_PASSWORD_PATH) })
     if (error) {
       setError(error.message)
       setLoading(false)

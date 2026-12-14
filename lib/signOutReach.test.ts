@@ -8,7 +8,7 @@ describe("Task 33: sign-out reachable from every screen", () => {
   const nav = read("components/BottomNav.tsx")
   const hiddenLine = nav.split("\n").find(l => l.includes("HIDDEN_ROUTES = new Set"))!
   const hidden = [...hiddenLine.matchAll(/"(\/[a-z-]*)"/g)].map(m => m[1])
-  const signedOutScreens = new Set(["/login", "/privacy", "/disclaimer", "/"])
+  const signedOutScreens = new Set(["/login", "/privacy", "/disclaimer", "/", "/reset-password", "/email-confirmed"])
 
   it("every signed-in screen without the bottom nav shows the header Sign out", () => {
     const needing = hidden.filter(r => !signedOutScreens.has(r))

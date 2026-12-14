@@ -171,3 +171,36 @@ Free tier: 100 emails a day (resets 00:00 UTC) and 3,000 a month; over the cap, 
 ## Follow-up (Project Owner, 2026-12-09)
 - Resend cooldown: on the sign-up "Check your email" screen and the sign-in "Confirm your email first" screen, "Send the link again" is disabled for 60 seconds after a successful send, with "You can send it again in N seconds" under it (polite live region), then re-enabled. A failed send starts no wait. Each screen keeps its sent message ("Link sent again." / "Link sent. Check your email."); both now show "Sending…" while sending. Leaving the screen still resets the state. Logic in `lib/resendCooldown.ts`, tests in `lib/resendCooldown.test.ts`.
 - Spam folder line: "If you don't see it, check your spam or junk folder." under the existing text on both confirm-email screens (`SPAM_FOLDER_TEXT` in `lib/resendCooldown.ts`). Copy only.
+
+## Password reset, email confirmed page, password rule (Project Owner, 2026-12-14): Tasks 56-58
+
+Goal: a user who forgot their password can set a new one from the emailed link; a new user sees a clear "email confirmed" page; the sign-up form states the password rule up front. No native deep links: on iPhone both links open in Safari. Constraints: no new package, no deep links, no change to the Supabase client options beyond these redirects, no schema change, the privacy page is unchanged, `npm run build:native` must still pass.
+
+### Decisions
+45. Auth email links always use the production web address `https://tippal.behrman.dev` (`PRODUCTION_WEB_URL` in `lib/appUrl.ts`, the same address `scripts/build-native.js` gives `NEXT_PUBLIC_API_BASE_URL`), on native and on web, never `window.location.origin` (that is `capacitor://localhost` in the app). A test checks the two stay equal. Side effect: a reset or confirmation link requested from a local dev or preview build also opens production.
+46. The minimum password length is 8, in one constant (`MIN_PASSWORD_LENGTH` in `lib/passwordRules.ts`), used by sign-up and /reset-password. Sign-in never checks length.
+47. After a successful reset, /reset-password signs out that browser only (`signOut({ scope: "local" })`), so "Go to sign in" shows the sign-in form instead of jumping into the app. Other devices stay signed in. (Assistant's call, not in the request; reversible.)
+48. "Request a new link" on the expired state links to `/login?forgot=1`; the login page opens the Forgot password form when it sees `forgot=1`.
+49. The sign-up confirmation resend ("Send the link again") also passes `emailRedirectTo`, so a resent link lands on /email-confirmed like the first one. (Assistant's call; without it a resent link would open the root page.)
+
+### Task 56: /reset-password (web, works in Safari on iOS)
+- On load, detect the recovery session: `onAuthStateChange` PASSWORD_RECOVERY, with a `getSession` fallback.
+- Two fields, new password and confirm, 16px inputs, 44px targets, zoom locked; no bottom nav (route in `HIDDEN_ROUTES`). Both must match and meet the minimum length, explained in words.
+- Submit calls `auth.updateUser({ password })`. Success: "Password updated. Return to the Tip Pal app and sign in." with a "Go to sign in" link. Errors (too short, weak, same password, expired session, server error) in words.
+- No recovery session (expired or used link): "This link has expired or was already used. Request a new one." with a link to the Forgot password form.
+- `resetPasswordForEmail` passes `redirectTo` = production URL + `/reset-password` (decision 45).
+- Tests: `lib/passwordReset.test.ts`.
+
+### Task 57: /email-confirmed
+- Static message "Your email is confirmed. Return to the Tip Pal app and sign in." with a sign-in link for web users, same styling, no bottom nav.
+- `signUp` passes `emailRedirectTo` = production URL + `/email-confirmed` (decision 45; resend too, decision 49).
+- Tests: `lib/emailConfirmed.test.ts`.
+
+### Task 58: password rule on sign-up
+- Hint "At least 8 characters" under the sign-up password field, helper text style, linked with `aria-describedby`.
+- Before `auth.signUp`, check the length in the app: under 8 shows "Use at least 8 characters." and Supabase is not called. The 18-or-older check and all other behavior stay.
+- Sign-in has no length check; existing accounts with shorter passwords still sign in.
+- Tests: `lib/signUpPassword.test.ts`.
+
+### Project Owner setup (manual)
+Supabase → Authentication → URL Configuration → Redirect URLs: add `https://tippal.behrman.dev/reset-password` and `https://tippal.behrman.dev/email-confirmed`. Site URL stays `https://tippal.behrman.dev`. Without the allow-list entries Supabase ignores the redirect and sends the user to the Site URL (today's behavior: signed in on the web, no way to set a password). The minimum password length setting (8) is the Project Owner's change in Supabase → Authentication → Providers → Email.
