@@ -44,7 +44,7 @@ describe("Task 34: sign-in messages", () => {
   it("login uses the classifier, offers a resend, and sign-up without a session shows check-your-email", () => {
     const src = readFileSync(join(__dirname, "..", "app", "login", "page.tsx"), "utf8")
     expect(src).toMatch(/classifySignInError\(error\)/)
-    expect(src).toMatch(/auth\.resend\(\{ type: "signup", email \}\)/)
+    expect(src).toMatch(/auth\.resend\(\{ type: "signup", email[,} ]/)
     expect(src).toMatch(/if \(!data\.session \|\| !isEmailConfirmed\(data\.user\)\) \{[\s\S]{0,120}setMode\("check-email"\)/)
   })
   it("sign-up asks for AI consent, unticked by default, and sends choice and version", () => {

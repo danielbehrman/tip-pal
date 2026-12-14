@@ -10,7 +10,7 @@ import { classifySignInError, signInErrorText } from "@/lib/authMessages"
 import { AI_CONSENT_TEXT } from "@/lib/consent"
 import { signUpMetadata, ADULT_LABEL, ADULT_REQUIRED_TEXT } from "@/lib/signUp"
 import { RESEND_IDLE, ResendStatus, afterResend, cooldownSecondsLeft, resendButtonView, SPAM_FOLDER_TEXT } from "@/lib/resendCooldown"
-import { authRedirectUrl, RESET_PASSWORD_PATH } from "@/lib/appUrl"
+import { authRedirectUrl, RESET_PASSWORD_PATH, EMAIL_CONFIRMED_PATH } from "@/lib/appUrl"
 
 type Mode = "signin" | "signup" | "forgot" | "check-email"
 
@@ -58,7 +58,7 @@ export default function LoginPage() {
 
   async function handleResend() {
     setResend(prev => ({ ...prev, state: "sending" }))
-    const { error } = await getClient().auth.resend({ type: "signup", email })
+    const { error } = await getClient().auth.resend({ type: "signup", email, options: { emailRedirectTo: authRedirectUrl(EMAIL_CONFIRMED_PATH) } })
     const t = Date.now()
     setNow(t)
     setResend(prev => afterResend(prev, !!error, t))
@@ -119,7 +119,7 @@ export default function LoginPage() {
     const { data, error } = await getClient().auth.signUp({
       email,
       password,
-      options: { data: signUpMetadata({ aiConsent, adultConfirmed }) },
+      options: { data: signUpMetadata({ aiConsent, adultConfirmed }), emailRedirectTo: authRedirectUrl(EMAIL_CONFIRMED_PATH) },
     })
     if (error) {
       setError(error.message)
