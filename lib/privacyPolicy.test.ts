@@ -65,3 +65,30 @@ describe("bug 7: shared family on delete", () => {
     expect(settings).toContain("If you share this family with another account, only your own sign-in is removed. The family's schedule, history, name and photo stay for them.")
   })
 })
+
+describe("Task 59: privacy wording corrections (2026-12-14)", () => {
+  const app = policyText().join("\n")
+  const docs = body
+  it("no backup claim; deletion is immediate from the database", () => {
+    for (const t of [app, docs]) {
+      expect(t).not.toMatch(/backup/i)
+      expect(t).toContain("When you delete your account, your data is deleted from our database immediately.")
+    }
+  })
+  it("Anthropic: only the 30-day wording, no other retention or training claim", () => {
+    for (const t of [app, docs]) {
+      expect(t).toContain("Anthropic deletes API inputs and outputs within 30 days, or longer if content is flagged for safety review.")
+      expect(t).not.toMatch(/2 years|usage policy|train/i)
+    }
+  })
+  it("no Vercel log retention number", () => {
+    for (const t of [app, docs]) {
+      for (const line of t.split("\n").filter(l => /vercel/i.test(l))) expect(line).not.toMatch(/\d+\s*(day|hour|week|month|year)/i)
+    }
+  })
+  it("effective December 14, 2026 in both", async () => {
+    const { PRIVACY_EFFECTIVE } = await import("./privacyPolicy")
+    expect(PRIVACY_EFFECTIVE).toBe("December 14, 2026")
+    expect(draft).toContain("Effective: December 14, 2026")
+  })
+})

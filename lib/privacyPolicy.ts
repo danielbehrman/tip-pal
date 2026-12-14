@@ -2,7 +2,7 @@
 // (without its DRAFT line and its "Before publishing" checklist); lib/privacyPolicy.test.ts
 // checks every line of the draft is here. Change the draft and this together.
 
-export const PRIVACY_EFFECTIVE = "December 2026"
+export const PRIVACY_EFFECTIVE = "December 14, 2026"
 
 export type Block =
   | { kind: "p"; text: string }
@@ -72,7 +72,7 @@ export const PRIVACY_SECTIONS: Section[] = [
         ],
       },
       { kind: "p", text: "No automated filter is perfect. Check the preview before you send. If you would rather not use AI, you can enter foods by hand." },
-      { kind: "p", text: "Anthropic deletes API inputs and outputs within 30 days by default. It may keep them longer to enforce its usage policy (up to 2 years for flagged content) or where the law requires." },
+      { kind: "p", text: "Anthropic deletes API inputs and outputs within 30 days, or longer if content is flagged for safety review." },
     ],
   },
   {
@@ -115,7 +115,7 @@ export const PRIVACY_SECTIONS: Section[] = [
         ],
       },
       { kind: "p", text: "The name and photo are optional, and you can remove them at any time." },
-      { kind: "p", text: "Email daniel@behrman.dev from your account address. We respond within 45 days. If we need up to 45 more days, we will tell you why. Deleted data is removed from backups within six months. We tell our providers to delete it too." },
+      { kind: "p", text: "Email daniel@behrman.dev from your account address. We respond within 45 days. If we need up to 45 more days, we will tell you why. When you delete your account, your data is deleted from our database immediately. We tell our providers to delete it too." },
       { kind: "p", text: "If we decline a request, reply with \"Appeal\" in the subject line. We will answer in writing within 45 days. If your appeal is denied, you can contact the Washington State Attorney General." },
     ],
   },

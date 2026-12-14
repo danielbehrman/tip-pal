@@ -2,7 +2,7 @@
 
 DRAFT. Do not publish until every item in "Before publishing" at the bottom is true.
 
-Effective: [date]
+Effective: December 14, 2026
 
 Tip Pal is a dosing schedule tracker for parents and guardians. It is run by an individual developer, Daniel Behrman, in Washington State. It is for adults 18 and over. It is not a medical device and is not affiliated with the Food Allergy Institute or the Tolerance Induction Program.
 
@@ -37,7 +37,7 @@ We collect and use this data only to provide the features you ask for.
 
 No automated filter is perfect. Check the preview before you send. If you would rather not use AI, you can enter foods by hand.
 
-Anthropic deletes API inputs and outputs within 30 days by default. It may keep them longer to enforce its usage policy (up to 2 years for flagged content) or where the law requires.
+Anthropic deletes API inputs and outputs within 30 days, or longer if content is flagged for safety review.
 
 ## Who processes your data
 | Provider | What it does | What it receives |
@@ -68,7 +68,7 @@ You can ask to:
 
 The name and photo are optional, and you can remove them at any time.
 
-Email daniel@behrman.dev from your account address. We respond within 45 days. If we need up to 45 more days, we will tell you why. Deleted data is removed from backups within six months. We tell our providers to delete it too.
+Email daniel@behrman.dev from your account address. We respond within 45 days. If we need up to 45 more days, we will tell you why. When you delete your account, your data is deleted from our database immediately. We tell our providers to delete it too.
 
 If we decline a request, reply with "Appeal" in the subject line. We will answer in writing within 45 days. If your appeal is denied, you can contact the Washington State Attorney General.
 

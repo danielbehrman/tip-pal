@@ -204,3 +204,6 @@ Goal: a user who forgot their password can set a new one from the emailed link; 
 
 ### Project Owner setup (manual)
 Supabase → Authentication → URL Configuration → Redirect URLs: add `https://tippal.behrman.dev/reset-password` and `https://tippal.behrman.dev/email-confirmed`. Site URL stays `https://tippal.behrman.dev`. Without the allow-list entries Supabase ignores the redirect and sends the user to the Site URL (today's behavior: signed in on the web, no way to set a password). The minimum password length setting (8) is the Project Owner's change in Supabase → Authentication → Providers → Email.
+
+### Task 59: privacy wording corrections (Project Owner, 2026-12-14)
+In `lib/privacyPolicy.ts` and `docs/privacy-policy-draft.md`: the backup claim ("Deleted data is removed from backups within six months.") is replaced by "When you delete your account, your data is deleted from our database immediately."; the Anthropic paragraph is now only "Anthropic deletes API inputs and outputs within 30 days, or longer if content is flagged for safety review."; effective date December 14, 2026. Neither text had a Vercel log retention number, so nothing was removed for that. The draft's "Before publishing" checklist (not shown in the app) is unchanged. Tests in `lib/privacyPolicy.test.ts`.
