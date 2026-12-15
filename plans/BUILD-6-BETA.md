@@ -271,3 +271,7 @@ The Settings Delete Account sheet now says "only your own sign-in and profile ar
 - /email-confirmed: the message component now renders "Go to sign in" too (moved from the page, still in every state). Confirmed: the device rule above. Expired: only the blue "Go to sign in", as before. The automatic open attempt is unchanged. Still static, no Supabase.
 - /reset-password: the success state uses the same buttons. The reset, the local-only sign-out and the other states are unchanged.
 - Tests: `lib/openApp.test.ts` (both device cases, link has no query string, hash or token); `lib/emailConfirmed.test.ts` and `lib/passwordReset.test.ts` updated for the moved link.
+
+### Task 69: Settings Save in the header
+- `app/settings/page.tsx`: the Save button moves into the orange header, right of "Settings", same style and labels as Edit Foods (white, semibold, 44px tall; "Save", "Saving…", "Saved"). The bottom Save button is removed. A failed save shows at the top of the page, under the header (Edit Foods shows its error in the same place). The save itself (`saveOtherFields`) and the unsaved-changes prompt are unchanged.
+- Tests: `lib/settingsHeaderSave.test.ts`.

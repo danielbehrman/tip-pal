@@ -408,13 +408,22 @@ export default function SettingsPage() {
     <div className="flex flex-col min-h-screen" style={{ background: "var(--color-bg)" }}>
       {/* Orange header */}
       <header
-        className="px-4 pb-4"
+        className="px-4 pb-4 flex items-center justify-between"
         style={{ background: "var(--color-primary)", paddingTop: "calc(env(safe-area-inset-top, 0px) + 1.25rem)" }}
       >
         <h1 className="text-xl font-semibold text-white">Settings</h1>
+        {/* Task 69: Save in the header, as on Edit Foods, so it is always visible. */}
+        <button onClick={() => { saveOtherFields() }} disabled={saving} className="text-white font-semibold disabled:opacity-50" style={{ minHeight: 44 }}>
+          {saving ? "Saving…" : saved ? "Saved" : "Save"}
+        </button>
       </header>
 
       <div className="px-4 pt-6 pb-24 flex flex-col gap-6">
+        {/* Task 69: a failed save shows at the top, under the Save button. */}
+        {saveError && (
+          <p className="text-sm" role="alert" style={{ color: "#dc2626" }}>{saveError}</p>
+        )}
+
         {/* Child */}
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--color-text-secondary)" }}>
@@ -737,20 +746,6 @@ export default function SettingsPage() {
             </Link>
           </div>
         </div>
-
-        {saveError && (
-          <p className="text-sm" style={{ color: "#dc2626" }}>{saveError}</p>
-        )}
-
-        {/* Save */}
-        <button
-          className="w-full py-4 text-white text-base font-semibold rounded-xl disabled:opacity-50"
-          style={{ background: "var(--color-primary-mid)" }}
-          onClick={() => { saveOtherFields() }}
-          disabled={saving}
-        >
-          {saved ? "Saved ✓" : saving ? "Saving…" : "Save"}
-        </button>
 
         {/* Account: last section, so Delete account is at the bottom of Settings (App Store 5.1.1(v)) */}
         <div>
