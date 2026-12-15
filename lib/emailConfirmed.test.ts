@@ -78,8 +78,10 @@ describe("Task 60: /email-confirmed expired state", () => {
       expect(out).not.toMatch(/otp_expired|access_denied|invalid or has expired/i)
     }
     const message = read("components", "EmailConfirmedMessage.tsx")
-    expect(message).toMatch(/setStatus\(confirmLinkStatus\(window\.location\.hash, window\.location\.search\)\)/)
-    expect(message.match(/window\.location/g)).toHaveLength(2)
+    expect(message).toMatch(/const s = confirmLinkStatus\(window\.location\.hash, window\.location\.search\)\s*setStatus\(s\)/)
+    // Task 67: the only other use is opening the app (a fixed URL, nothing from this page's URL).
+    expect(message.match(/window\.location/g)).toHaveLength(3)
+    expect(message).toContain("window.location.href = APP_OPEN_URL")
   })
   it("shows nothing until the URL is read, so the confirmed message never flashes on an expired link", async () => {
     expect(await render("checking")).toBe("")

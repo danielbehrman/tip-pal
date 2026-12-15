@@ -3,8 +3,15 @@
 // Task 60: the /email-confirmed heading and message. Reads only the page's own
 // URL (no Supabase client) and never renders anything taken from it.
 // Relative imports so the view can be rendered in tests.
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { ConfirmLinkStatus, EMAIL_CONFIRMED_TEXT, EMAIL_LINK_EXPIRED_TEXT, confirmLinkStatus } from "../lib/emailVerified"
+import { APP_OPEN_URL, isAppleMobileDevice } from "../lib/appUrl"
+import OpenAppButton from "./OpenAppButton"
+
+/** Task 67: try to open the app by itself only for a confirmed link on an iPhone or iPad. */
+export function shouldAutoOpenApp(status: ConfirmLinkStatus, userAgent: string, maxTouchPoints: number): boolean {
+  return status === "confirmed" && isAppleMobileDevice(userAgent, maxTouchPoints)
+}
 
 export function EmailConfirmedView({ status }: { status: ConfirmLinkStatus }) {
   if (status === "checking") return null
@@ -17,14 +24,22 @@ export function EmailConfirmedView({ status }: { status: ConfirmLinkStatus }) {
       <p className="text-base" role={expired ? "alert" : undefined} style={{ color: "var(--color-text-primary)" }}>
         {expired ? EMAIL_LINK_EXPIRED_TEXT : EMAIL_CONFIRMED_TEXT}
       </p>
+      {!expired && <OpenAppButton />}
     </>
   )
 }
 
 export default function EmailConfirmedMessage() {
   const [status, setStatus] = useState<ConfirmLinkStatus>("checking")
+  const triedApp = useRef(false)
   useEffect(() => {
-    setStatus(confirmLinkStatus(window.location.hash, window.location.search))
+    const s = confirmLinkStatus(window.location.hash, window.location.search)
+    setStatus(s)
+    // Task 67: once, confirmed only, iPhone and iPad only. The buttons stay as the fallback.
+    if (!triedApp.current && shouldAutoOpenApp(s, navigator.userAgent, navigator.maxTouchPoints ?? 0)) {
+      triedApp.current = true
+      window.location.href = APP_OPEN_URL
+    }
   }, [])
   return <EmailConfirmedView status={status} />
 }

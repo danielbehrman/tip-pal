@@ -5,6 +5,7 @@
 // PASSWORD_RECOVERY; getSession is the fallback when the event fired first.
 import { useEffect, useState } from "react"
 import Link from "next/link"
+import OpenAppButton from "@/components/OpenAppButton"
 import { getClient } from "@/lib/supabase"
 import {
   PASSWORD_HINT,
@@ -116,6 +117,8 @@ export default function ResetPasswordPage() {
       {status === "done" && (
         <div className="flex flex-col gap-4">
           <p className="text-base" role="status" style={{ color: "var(--color-text-primary)" }}>{PASSWORD_UPDATED_TEXT}</p>
+          {/* Task 67: button only, never opened automatically here. */}
+          <OpenAppButton />
           <Link
             href="/login"
             className="w-full py-4 rounded-xl text-base font-semibold text-white text-center"

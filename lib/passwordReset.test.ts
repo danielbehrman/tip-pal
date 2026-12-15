@@ -79,7 +79,7 @@ describe("Task 56: recovery session detection and the expired-link state", () =>
     expect(page).toMatch(/if \(problem\) \{ setError\(problem\); return \}/)
   })
   it("on success: the message and a Go to sign in link; signs out this browser only", () => {
-    expect(page).toMatch(/status === "done"[\s\S]{0,200}PASSWORD_UPDATED_TEXT[\s\S]{0,120}href="\/login"[\s\S]{0,200}Go to sign in/)
+    expect(page).toMatch(/status === "done"[\s\S]{0,200}PASSWORD_UPDATED_TEXT[\s\S]{0,200}href="\/login"[\s\S]{0,200}Go to sign in/)
     expect(page).toContain('signOut({ scope: "local" })')
   })
   it("two password fields, 16px text and 44px targets", () => {

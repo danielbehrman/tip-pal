@@ -254,3 +254,12 @@ The Settings Delete Account sheet now says "only your own sign-in and profile ar
 - Not caught: see the Task 66 report (browser or Safari back and swipe-back on the web, backgrounding or closing the iOS app, Android hardware back).
 - Reaction Ramp: Save from the prompt keeps the treatment-step rule ("Include at least one treatment food before saving.").
 - No new package. Tests: `lib/unsavedChanges.test.ts`; `lib/editFoods.cadence.test.ts` and `lib/manualFoods.test.ts` updated for the save refactor (`persist`).
+
+### Task 67: open the app after email confirmation and password reset
+- `ios/App/App/Info.plist`: `CFBundleURLTypes` with one entry, `CFBundleURLName` "dev.behrman.tippal", `CFBundleURLSchemes` ["tippal"]. Nothing else in the iOS project changed: no plugin, no associated domains, no entitlements. The existing SceneDelegate already passes opened URLs to Capacitor; with no App plugin nothing reads them, so the link only brings the app forward.
+- `APP_OPEN_URL` "tippal://signin" and `OPEN_APP_LABEL` "Open Tip Pal" in `lib/appUrl.ts`; `components/OpenAppButton.tsx` is a plain link to it, no query string, hash or token.
+- /email-confirmed: still static, no Supabase anywhere in its imports. Confirmed state: "Open Tip Pal" under the message; the web "Go to sign in" link stays as the fallback. On iPhone and iPad only (user agent, plus a touch "Macintosh" for iPadOS), confirmed state only, the page also tries the link once when it loads. Never in the expired state, never on other devices.
+- /reset-password: "Open Tip Pal" in the success state only, above "Go to sign in". Button only, never opened automatically. The reset and the local-only sign-out are unchanged.
+- "Check your email" after sign-up already has "Back to sign in" (unchanged).
+- Release order: the scheme only works in builds that include it. Build 6 was archived without it. Push the web change together with the build that has the scheme, not before: until then, on an iPhone without that build, the automatic attempt makes Safari show an error that it cannot open the page.
+- Tests: `lib/openApp.test.ts`; `lib/emailConfirmed.test.ts` and `lib/passwordReset.test.ts` updated for the new code shape.
