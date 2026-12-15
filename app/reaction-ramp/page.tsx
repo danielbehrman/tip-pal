@@ -8,6 +8,8 @@ import { fetchSchedule, fetchFoodProgress, fetchReactionRamp, saveReactionRamp, 
 import { getTreatmentFoodEntry, getGlobalPosition, treatmentRampDone } from "@/lib/schedule"
 import RampStepEditor from "@/components/RampStepEditor"
 import CTAButton from "@/components/ui/CTAButton"
+import { useUnsavedChangesGuard } from "@/components/UnsavedChanges"
+import { isDirty, snapshot } from "@/lib/unsavedChanges"
 
 type RampView = "loading" | "treatment" | "maintenance" | "review" | "success"
 
@@ -46,6 +48,8 @@ export default function ReactionRampPage() {
   const [sharedMaintenanceSteps, setSharedMaintenanceSteps] = useState<RampStep[]>([defaultStep(0, "ml")])
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+  // Task 66: the ramp drafts as loaded (edit mode only; starting a ramp has no Save button).
+  const [savedDrafts, setSavedDrafts] = useState<string | null>(null)
 
   useEffect(() => {
     async function load() {
@@ -98,6 +102,13 @@ export default function ReactionRampPage() {
       setAdjustMaintenance(maintenanceInit.some(d => d.included))
       setIsEditMode(!!ramp)
       setExistingRamp(ramp)
+      setSavedDrafts(snapshot({
+        treatmentDrafts: treatmentInit,
+        maintenanceDrafts: maintenanceInit,
+        adjustMaintenance: maintenanceInit.some(d => d.included),
+        maintenanceMode: "different",
+        sharedMaintenanceSteps: [defaultStep(0, "ml")],
+      }))
       setView("treatment")
     }
     load()
@@ -112,7 +123,8 @@ export default function ReactionRampPage() {
     setMaintenanceDrafts(prev => prev.map((d, i) => (i === index ? { ...d, ...patch } : d)))
   }
 
-  async function handleConfirm() {
+  /** Saves the ramp. Returns null on success, or the error text. */
+  async function handleConfirm(): Promise<string | null> {
     setSaving(true)
     setSaveError(null)
     try {
@@ -179,12 +191,26 @@ export default function ReactionRampPage() {
 
       await saveReactionRamp(ramp)
       setView("success")
+      return null
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : "Save failed — please try again")
+      const message = err instanceof Error ? err.message : "Save failed — please try again"
+      setSaveError(message)
+      return message
     } finally {
       setSaving(false)
     }
   }
+
+  // The rule the "Next: Maintenance foods" button enforces.
+  const treatmentStepValid =
+    treatmentDrafts.some(d => d.included) || !!(isEditMode && existingRamp && treatmentRampDone(existingRamp))
+
+  // Task 66: prompt before leaving an edited ramp. Save from the prompt keeps the
+  // treatment-step rule, so it cannot save what the steps would not allow.
+  const { sheet: unsavedSheet } = useUnsavedChangesGuard({
+    dirty: isEditMode && view !== "success" && isDirty(savedDrafts, { treatmentDrafts, maintenanceDrafts, adjustMaintenance, maintenanceMode, sharedMaintenanceSteps }),
+    save: async () => (treatmentStepValid ? handleConfirm() : "Include at least one treatment food before saving."),
+  })
 
   if (view === "loading") return null
 
@@ -240,10 +266,7 @@ export default function ReactionRampPage() {
             ))}
             <CTAButton
               onClick={() => setView("maintenance")}
-              disabled={
-                !treatmentDrafts.some(d => d.included) &&
-                !(isEditMode && existingRamp && treatmentRampDone(existingRamp))
-              }
+              disabled={!treatmentStepValid}
             >
               Next: Maintenance foods
             </CTAButton>
@@ -363,7 +386,7 @@ export default function ReactionRampPage() {
             {saveError && <p className="text-sm" style={{ color: "#dc2626" }}>{saveError}</p>}
             <div className="flex gap-3">
               <CTAButton variant="secondary" onClick={() => setView("maintenance")} disabled={saving}>Back</CTAButton>
-              <CTAButton onClick={handleConfirm} disabled={saving}>
+              <CTAButton onClick={() => { handleConfirm() }} disabled={saving}>
                 {saving ? "Saving…" : isEditMode ? "Save changes" : "Start ramp"}
               </CTAButton>
             </div>
@@ -385,6 +408,7 @@ export default function ReactionRampPage() {
           </div>
         )}
       </div>
+      {unsavedSheet}
     </div>
   )
 }

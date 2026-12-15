@@ -53,6 +53,6 @@ describe("D9: a new account can skip parsing", () => {
   it("Edit Foods has the add panel and continues to onboarding in setup mode", () => {
     const edit = readFileSync(join(__dirname, "..", "app", "edit-foods", "page.tsx"), "utf8")
     expect(edit).toMatch(/addToSchedule\(schedule, addInput, \{ allowTreatment: !onboarded \}\)/)
-    expect(edit).toMatch(/if \(setupMode\) router\.replace\("\/onboarding"\)/)
+    expect(edit).toMatch(/if \(!error && setupMode\) router\.replace\("\/onboarding"\)/)
   })
 })

@@ -40,6 +40,8 @@ import FoodPositionStepper from "@/components/FoodPositionStepper"
 import TravelDayToggle from "@/components/TravelDayToggle"
 import { getGlobalPosition } from "@/lib/schedule"
 import ConfirmSheet from "@/components/ui/ConfirmSheet"
+import { useUnsavedChangesGuard } from "@/components/UnsavedChanges"
+import { isDirty, snapshot } from "@/lib/unsavedChanges"
 
 const APP_VERSION = "0.1.0"
 
@@ -100,6 +102,8 @@ export default function SettingsPage() {
   const [activeRamp, setActiveRamp] = useState<ReactionRamp | null>(null)
   const [confirmingCancelRamp, setConfirmingCancelRamp] = useState(false)
   const [rampCancelError, setRampCancelError] = useState<string | null>(null)
+  // Task 66: the fields the Save button saves, as last loaded or saved.
+  const [savedFields, setSavedFields] = useState<string | null>(null)
 
   const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY
   const pushAvailable = pushSupported && !!vapidPublicKey
@@ -121,8 +125,10 @@ export default function SettingsPage() {
           fetchFoodProgress().catch(() => new Map<string, FoodProgress>()),
           fetchReactionRamp().catch(() => null),
         ])
+        let loadedAppointmentDate = ""
         try {
           const apptDate = await fetchAppointmentDate()
+          loadedAppointmentDate = apptDate ?? ""
           setAppointmentDate(apptDate ?? "")
           appointmentDateLoaded.current = true
         } catch {}
@@ -146,6 +152,14 @@ export default function SettingsPage() {
         if (sched) setSchedule(sched)
         if (vNum) setVisitNumber(vNum)
         setTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone)
+        // Task 66: the same values the fields above now hold.
+        setSavedFields(snapshot({
+          childName: name || "",
+          appointmentDate: loadedAppointmentDate,
+          visitNumber: vNum || "",
+          morningReminder: notifSettings ? notifSettings.morningReminder : "08:00",
+          eveningReminder: notifSettings ? notifSettings.eveningReminder : "18:00",
+        }))
       } catch {}
       setLoading(false)
 
@@ -327,7 +341,10 @@ export default function SettingsPage() {
     }
   }
 
-  async function saveOtherFields() {
+  const editedFields = { childName, appointmentDate, visitNumber, morningReminder, eveningReminder }
+
+  /** Saves the fields the Save button covers. Returns null on success, or the error text. */
+  async function saveOtherFields(): Promise<string | null> {
     setSaving(true)
     setSaveError(null)
     try {
@@ -339,19 +356,31 @@ export default function SettingsPage() {
       }
       await saveVisitNumber(visitNumber.trim() || null)
       await saveNotificationSettings(morningReminder, eveningReminder, timezone)
+      setSavedFields(snapshot(editedFields))
       setSaved(true)
       if (savedTimerRef.current) clearTimeout(savedTimerRef.current)
       savedTimerRef.current = setTimeout(() => setSaved(false), 2500)
+      return null
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : "Save failed — please try again")
+      const message = err instanceof Error ? err.message : "Save failed — please try again"
+      setSaveError(message)
+      return message
     } finally {
       setSaving(false)
     }
   }
 
-  async function handleSignOut() {
-    try { await signOut() } catch {}
-    router.replace("/login")
+  // Task 66: prompt before leaving with unsaved edits to the fields above.
+  const { requestLeave, sheet: unsavedSheet } = useUnsavedChangesGuard({
+    dirty: isDirty(savedFields, editedFields),
+    save: saveOtherFields,
+  })
+
+  function handleSignOut() {
+    requestLeave(async () => {
+      try { await signOut() } catch {}
+      router.replace("/login")
+    })
   }
 
   if (loading) return null
@@ -717,7 +746,7 @@ export default function SettingsPage() {
         <button
           className="w-full py-4 text-white text-base font-semibold rounded-xl disabled:opacity-50"
           style={{ background: "var(--color-primary-mid)" }}
-          onClick={saveOtherFields}
+          onClick={() => { saveOtherFields() }}
           disabled={saving}
         >
           {saved ? "Saved ✓" : saving ? "Saving…" : "Save"}
@@ -773,6 +802,7 @@ export default function SettingsPage() {
           Tip Pal v{APP_VERSION}
         </p>
       </div>
+      {unsavedSheet}
     </div>
   )
 }

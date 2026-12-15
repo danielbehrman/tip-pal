@@ -245,3 +245,12 @@ The Settings Delete Account sheet now says "only your own sign-in and profile ar
 - D. No logic change (see Known limitations in BRIEF.md).
 - E. Recorded only (see Known limitations in BRIEF.md).
 - Tests: `lib/firstRunFixes.test.ts`; `lib/groupsManager.sections.test.ts` updated for the renamed help text.
+
+### Task 66: unsaved changes prompt
+- Screens: Settings, Edit Foods, Reaction Ramp in edit mode (its "Save changes" button). Starting a ramp ("Start ramp") has no Save button and is not covered. New Cycle and Re-parse use Confirm, not Save; DayEditor's Save is a sheet on Today and History, not a Settings screen.
+- What counts as edited: Settings, the fields its Save button saves (child name, appointment date, upcoming visit, morning and evening reminder). Food positions, travel day, groups and photo already save on change. Edit Foods, the whole schedule. Reaction Ramp, the drafts. Compared with the values as loaded or last saved (`snapshot`/`isDirty` in `lib/unsavedChanges.ts`); nothing edited never prompts.
+- Leaving with edits shows "Save changes?" (`components/UnsavedChanges.tsx`, same look as ConfirmSheet, three stacked buttons, 16px, at least 44px): Save runs the screen's own save and leaves only if it succeeds (a failed save keeps the sheet open with the error); Discard leaves; Keep editing closes. Escape and tapping outside = Keep editing.
+- Caught: in-app links including the bottom nav (one click listener on window in the capture phase, before Next's Link), the Edit Foods back button, Settings Sign out. Web only: tab close and reload get the browser's own warning (beforeunload; browsers do not allow custom text).
+- Not caught: see the Task 66 report (browser or Safari back and swipe-back on the web, backgrounding or closing the iOS app, Android hardware back).
+- Reaction Ramp: Save from the prompt keeps the treatment-step rule ("Include at least one treatment food before saving.").
+- No new package. Tests: `lib/unsavedChanges.test.ts`; `lib/editFoods.cadence.test.ts` and `lib/manualFoods.test.ts` updated for the save refactor (`persist`).

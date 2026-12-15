@@ -6,6 +6,8 @@ import { ParsedSchedule, MaintenanceFood, WeeklyFood, TreatmentFood, TreatmentWe
 import { getSession, fetchSchedule, saveSchedule, fetchOnboarded } from "@/lib/supabase"
 import { addToSchedule, AddInput, AddKind } from "@/lib/manualFoods"
 import { weeklyTarget, setWeeklyTarget, confirmCadence, cadenceReviewText } from "@/lib/cadence"
+import { useUnsavedChangesGuard } from "@/components/UnsavedChanges"
+import { isDirty, snapshot } from "@/lib/unsavedChanges"
 
 function RowDivider() {
   return <div style={{ height: "0.5px", background: "var(--color-primary-border)", marginLeft: 16 }} />
@@ -70,6 +72,8 @@ export default function EditFoodsPage() {
   const [addInput, setAddInput] = useState<AddInput>(emptyAdd)
   const [addError, setAddError] = useState<string | null>(null)
   const [addedName, setAddedName] = useState<string | null>(null)
+  // Task 66: the schedule as last loaded or saved.
+  const [savedSchedule, setSavedSchedule] = useState<string | null>(null)
 
   useEffect(() => {
     async function load() {
@@ -80,6 +84,7 @@ export default function EditFoodsPage() {
       if (!s) { router.replace("/setup"); return }
       setOnboarded(await fetchOnboarded().catch(() => true))
       setSchedule(s)
+      setSavedSchedule(snapshot(s))
     }
     load()
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -171,21 +176,37 @@ export default function EditFoodsPage() {
     setAddInput({ ...emptyAdd, kind: addInput.kind })
   }
 
-  async function handleSave() {
-    if (!schedule) return
+  /** Saves the schedule. Returns null on success, or the error text. */
+  async function persist(): Promise<string | null> {
+    if (!schedule) return null
     setSaving(true)
     setSaveError(null)
     try {
       await saveSchedule(schedule)
-      if (setupMode) router.replace("/onboarding")
+      setSavedSchedule(snapshot(schedule))
       setSaved(true)
       setTimeout(() => setSaved(false), 2000)
+      return null
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : "Save failed — please try again")
+      const message = err instanceof Error ? err.message : "Save failed — please try again"
+      setSaveError(message)
+      return message
     } finally {
       setSaving(false)
     }
   }
+
+  async function handleSave() {
+    if (!schedule) return
+    const error = await persist()
+    if (!error && setupMode) router.replace("/onboarding")
+  }
+
+  // Task 66: prompt before leaving with unsaved edits.
+  const { requestLeave, sheet: unsavedSheet } = useUnsavedChangesGuard({
+    dirty: isDirty(savedSchedule, schedule),
+    save: persist,
+  })
 
   if (!schedule) return null
 
@@ -195,7 +216,7 @@ export default function EditFoodsPage() {
         className="px-4 pb-4 flex items-center justify-between"
         style={{ background: "var(--color-primary)", paddingTop: "calc(env(safe-area-inset-top, 0px) + 1.25rem)" }}
       >
-        <button onClick={() => router.back()} className="text-white" aria-label="Back" style={{ minHeight: 44 }}>{setupMode ? "‹ Back" : "‹ Settings"}</button>
+        <button onClick={() => requestLeave(() => router.back())} className="text-white" aria-label="Back" style={{ minHeight: 44 }}>{setupMode ? "‹ Back" : "‹ Settings"}</button>
         <h1 className="text-base font-semibold text-white">{setupMode ? "Your foods" : "Edit foods & doses"}</h1>
         <button onClick={handleSave} disabled={saving} className="text-white font-semibold disabled:opacity-50" style={{ minHeight: 44 }}>
           {saving ? "Saving…" : saved ? "Saved" : setupMode ? "Continue" : "Save"}
@@ -436,6 +457,7 @@ export default function EditFoodsPage() {
           </div>
         )}
       </div>
+      {unsavedSheet}
     </div>
   )
 }

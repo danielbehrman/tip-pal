@@ -54,8 +54,10 @@ describe("Edit Foods: blank-display cadences", () => {
     const src = readFileSync(join(__dirname, "../app/edit-foods/page.tsx"), "utf8")
     const calls = src.match(/saveSchedule\(/g) ?? []
     expect(calls).toHaveLength(1)
-    const handleSave = src.slice(src.indexOf("async function handleSave"), src.indexOf("if (!schedule) return null"))
-    expect(handleSave).toContain("await saveSchedule(schedule)")
+    // Task 66: the write lives in persist(), used by the Save button (handleSave) and the unsaved-changes prompt.
+    const persist = src.slice(src.indexOf("async function persist"), src.indexOf("async function handleSave"))
+    expect(persist).toContain("await saveSchedule(schedule)")
+    expect(src).toContain("const error = await persist()")
     expect(src).toMatch(/<button onClick=\{handleSave\}/)
   })
 })
