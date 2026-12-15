@@ -275,3 +275,7 @@ The Settings Delete Account sheet now says "only your own sign-in and profile ar
 ### Task 69: Settings Save in the header
 - `app/settings/page.tsx`: the Save button moves into the orange header, right of "Settings", same style and labels as Edit Foods (white, semibold, 44px tall; "Save", "Saving…", "Saved"). The bottom Save button is removed. A failed save shows at the top of the page, under the header (Edit Foods shows its error in the same place). The save itself (`saveOtherFields`) and the unsaved-changes prompt are unchanged.
 - Tests: `lib/settingsHeaderSave.test.ts`.
+
+### Build 7 version bump
+- `CURRENT_PROJECT_VERSION` 6 to 7 (both configurations); `MARKETING_VERSION` stays 1.0. iOS project differences from build 6 (tag `build-6`): the "tippal" URL scheme in Info.plist (Task 67) and the build number only; no entitlements, same two plugins (splash-screen 7.0.5, status-bar 7.0.6).
+- Release order (Task 67): push main together with build 7, not before, so the web "Open Tip Pal" link never runs ahead of a build that has the scheme.
