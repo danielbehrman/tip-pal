@@ -85,7 +85,7 @@ export default function WeeklyFoodsSection({
         }}
       >
         <span className="font-medium" style={{ fontSize: 15, color: "var(--color-text-primary)" }}>
-          Weekly maintenance foods
+          Non-daily foods
         </span>
         <span className="flex items-center gap-2 flex-shrink-0">
           {s && (

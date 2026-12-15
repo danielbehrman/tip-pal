@@ -82,7 +82,7 @@ export default function ScheduleReview({
 
       {schedule.weeklyFoods.length > 0 && (
         <section>
-          <h2 className="text-lg font-bold mb-2">Morning (weekly)</h2>
+          <h2 className="text-lg font-bold mb-2">Morning (non-daily)</h2>
           {schedule.weeklyFoods.map((food, i) => (
             <div key={i}>
               <FoodReviewRow

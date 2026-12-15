@@ -16,7 +16,9 @@ import {
   seedFoodProgress,
 } from "@/lib/supabase"
 import { ParsedSchedule, DoseState } from "@/lib/types"
-import { cycleStartDateForPosition, calculateBufferFromProgress, getGlobalPosition } from "@/lib/schedule"
+import { cycleStartDateForPosition, getGlobalPosition } from "@/lib/schedule"
+import { bufferAtStart, bufferSummaryText } from "@/lib/bufferInfo"
+import { BufferInfoButton, BufferInfoSheet } from "@/components/BufferInfo"
 import FoodPositionStepper, { FoodPositionEntry } from "@/components/FoodPositionStepper"
 import TravelDayToggle from "@/components/TravelDayToggle"
 import SignOutButton from "@/components/SignOutButton"
@@ -31,11 +33,6 @@ const VISIT_SEQUENCE = [
 function visitLabel(raw: string): string {
   const n = parseInt(raw, 10)
   return !isNaN(n) && n.toString() === raw ? `Visit ${raw}` : raw
-}
-
-function getMaxWeek(schedule: ParsedSchedule): number {
-  const weeks = schedule.treatmentFoods.flatMap(f => f.weeks.map(w => w.week))
-  return weeks.length ? Math.max(...weeks) : 0
 }
 
 export default function OnboardingPage() {
@@ -66,6 +63,7 @@ export default function OnboardingPage() {
   // Save state
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [bufferInfoOpen, setBufferInfoOpen] = useState(false)
 
   useEffect(() => {
     async function load() {
@@ -157,8 +155,7 @@ export default function OnboardingPage() {
     }
   }
 
-  // Buffer calculation for step 4
-  const maxWeek = schedule ? getMaxWeek(schedule) : 99
+  // Buffer calculation for step 4 (Task 65B: the same calculation as Today)
   const slowestPosition = (() => {
     if (positionEntries.length === 0) return { week: 1, day: 1 }
     const map = new Map(
@@ -167,14 +164,20 @@ export default function OnboardingPage() {
     return getGlobalPosition(map)
   })()
   const bufferResult = schedule
-    ? calculateBufferFromProgress(appointmentDate || null, maxWeek, slowestPosition.week, slowestPosition.day - 1, fliesToAppointments ?? false)
+    ? bufferAtStart(schedule, appointmentDate || null, slowestPosition, fliesToAppointments ?? false)
     : { kind: "hidden" as const }
-  const bufferText =
-    bufferResult.kind === "days"
-      ? `${bufferResult.count} buffer day${bufferResult.count !== 1 ? "s" : ""}`
-      : bufferResult.kind === "behind"
-      ? `${bufferResult.count} day${bufferResult.count !== 1 ? "s" : ""} behind`
-      : "—"
+  const bufferText = bufferSummaryText(bufferResult)
+  // Task 65B: no date set → "Add date", back to the date step, instead of a bare dash.
+  const addDateButton = (
+    <button
+      type="button"
+      className="-my-3 inline-flex items-center font-medium underline"
+      style={{ color: "var(--color-primary-mid)", minHeight: 44 }}
+      onClick={() => setStep(2)}
+    >
+      Add date
+    </button>
+  )
 
   const currentVisitRaw = VISIT_SEQUENCE[visitIdx]
 
@@ -458,7 +461,7 @@ export default function OnboardingPage() {
                       day: "numeric",
                       year: "numeric",
                     })
-                  : "—",
+                  : addDateButton,
               },
               { label: "Travel day", value: fliesToAppointments ? "Yes" : "No" },
               {
@@ -467,14 +470,17 @@ export default function OnboardingPage() {
                   ? `${visitLabel(currentVisitRaw)} · Week ${positionEntries[0]?.week ?? 1} · Day ${positionEntries[0]?.day ?? 1}`
                   : `${visitLabel(currentVisitRaw)} · Varies by food`,
               },
-              { label: "Buffer days", value: bufferText },
+              { label: "Buffer days", value: appointmentDate ? bufferText : addDateButton, info: true },
             ].map((row, i, arr) => (
               <div
                 key={row.label}
                 className="flex items-center justify-between px-4 py-3"
                 style={{ borderBottom: i < arr.length - 1 ? "0.5px solid var(--color-primary-border)" : undefined }}
               >
-                <span className="text-sm" style={{ color: "var(--color-text-secondary)" }}>{row.label}</span>
+                <span className="text-sm flex items-center gap-2" style={{ color: "var(--color-text-secondary)" }}>
+                  {row.label}
+                  {"info" in row && row.info && <BufferInfoButton tone="onLight" onClick={() => setBufferInfoOpen(true)} />}
+                </span>
                 <span className="text-sm font-medium text-right" style={{ color: "var(--color-text-primary)", maxWidth: "60%" }}>
                   {row.value}
                 </span>
@@ -502,6 +508,7 @@ export default function OnboardingPage() {
           >
             {saving ? "Saving…" : "Start dosing"}
           </button>
+          <BufferInfoSheet open={bufferInfoOpen} onClose={() => setBufferInfoOpen(false)} fliesToAppointments={fliesToAppointments ?? false} />
         </div>
       )}
     </div>

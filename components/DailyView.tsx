@@ -8,6 +8,7 @@ import MorningSection from "./MorningSection"
 import WeeklyFoodsSection, { WeeklySectionStatus } from "./WeeklyFoodsSection"
 import EveningSection from "./EveningSection"
 import DayEditor from "./DayEditor"
+import { BufferInfoButton, BufferInfoSheet } from "./BufferInfo"
 import { DoseLogDay } from "@/lib/types"
 import Link from "next/link"
 import { formatVisit, upcomingVisitLabel } from "@/lib/visitNumber"
@@ -60,17 +61,6 @@ function getDaysToAppointment(appointmentDate: string | null): number | null {
 }
 
 const CIRCUMFERENCE = 2 * Math.PI * 26 // ≈ 163.4
-
-function getBufferInfoCopy(fliesToAppointments: boolean): string {
-  const base =
-    "Buffer days are the days between completing your final week of dosing and your next clinic appointment. " +
-    "Your program requires at least 7 days on the final week's dose before your visit. " +
-    "Buffer days show how much cushion you have — so you know you're on track. " +
-    "Note: The day of your appointment"
-  return fliesToAppointments
-    ? base + " and the day before (for travel) are not counted as buffer days."
-    : base + " is not counted as a buffer day."
-}
 
 export default function DailyView({
   schedule,
@@ -301,23 +291,7 @@ export default function DailyView({
           <span className="ml-1" style={{ fontSize: 15, fontWeight: 700, color: "#fff" }}>
             {bufferDisplay}
           </span>
-          <button
-            className="ml-auto flex items-center justify-center italic"
-            style={{
-              width: 18,
-              height: 18,
-              border: "1.5px solid rgba(255,255,255,0.5)",
-              borderRadius: "50%",
-              fontSize: 10,
-              color: "#fff",
-              fontFamily: "serif",
-              background: "transparent",
-            }}
-            onClick={() => setInfoSheetOpen(true)}
-            aria-label="Buffer days info"
-          >
-            i
-          </button>
+          <BufferInfoButton onClick={() => setInfoSheetOpen(true)} />
         </div>
       </header>
 
@@ -516,30 +490,7 @@ export default function DailyView({
       </div>
 
       {/* ⓘ info sheet overlay */}
-      {infoSheetOpen && (
-        <div
-          className="fixed inset-0 z-[60] flex items-end"
-          style={{ background: "rgba(0,0,0,0.3)" }}
-          onClick={() => setInfoSheetOpen(false)}
-        >
-          <div
-            className="w-full mx-auto rounded-t-2xl px-6 pt-6 pb-10 shadow-xl"
-            style={{ maxWidth: 430, background: "#fff" }}
-            onClick={e => e.stopPropagation()}
-          >
-            <p className="text-sm leading-relaxed" style={{ color: "var(--color-text-primary)" }}>
-              {getBufferInfoCopy(fliesToAppointments)}
-            </p>
-            <button
-              className="mt-5 w-full py-3 rounded-xl text-sm font-medium"
-              style={{ background: "var(--color-bg-secondary)", color: "var(--color-text-primary)" }}
-              onClick={() => setInfoSheetOpen(false)}
-            >
-              Done
-            </button>
-          </div>
-        </div>
-      )}
+      <BufferInfoSheet open={infoSheetOpen} onClose={() => setInfoSheetOpen(false)} fliesToAppointments={fliesToAppointments} />
 
       {editingEntry && (
         <DayEditor

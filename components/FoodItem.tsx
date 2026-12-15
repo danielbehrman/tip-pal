@@ -76,7 +76,7 @@ export default function FoodItem({
                 className="font-semibold"
                 style={{ fontSize: 9, background: "#e6f4f1", color: "#2a7a6b", padding: "2px 6px", borderRadius: 4 }}
               >
-                Weekly
+                Non-daily
               </span>
             )}
             {weekBadge && <Badge variant="week" label={weekBadge} />}

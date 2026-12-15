@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react"
 import ConfirmSheet from "@/components/ui/ConfirmSheet"
 import { filterPlanText } from "@/lib/planFilter"
-import { sendParse, PASTE_INSTRUCTIONS } from "@/lib/parseClient"
+import { sendParse, PASTE_INSTRUCTIONS, PASTE_WHOLE_SECTION } from "@/lib/parseClient"
 import { getAccessToken, fetchAiConsent, recordAiConsent } from "@/lib/supabase"
 import { AI_CONSENT_ACCEPT_LABEL, AI_CONSENT_LEAD, AI_CONSENT_MANUAL_LABEL, AI_CONSENT_TEXT, AI_CONSENT_VERSION, consentAllowsParse } from "@/lib/consent"
 import type { ParsedSchedule } from "@/lib/types"
@@ -130,6 +130,9 @@ export default function PlanParser({ heading, knownNames, onParsed, onManual, ma
             <p className="text-sm font-medium mb-1" style={{ color: "var(--color-text-primary)" }}>{heading}</p>
             <p className="text-sm mb-3" style={{ color: "var(--color-text-secondary)" }}>
               {PASTE_INSTRUCTIONS}
+            </p>
+            <p className="text-sm mb-3" style={{ color: "var(--color-text-secondary)" }}>
+              {PASTE_WHOLE_SECTION}
             </p>
             <textarea
               aria-label={heading}

@@ -14,6 +14,6 @@ describe("GroupsManager: one section per group (Slice 2a Task 29, DB5)", () => {
     expect(src).toContain('foodSection(foodName, schedule) === "weekly" ? "(weekly)" : "(daily)"')
   })
   it("flags a group that already mixes sections", () => {
-    expect(src).toContain("Mixes daily and weekly foods, so it shows as separate rows. Untick the foods in one section.")
+    expect(src).toContain("Mixes daily and non-daily foods, so it shows as separate rows. Untick the foods in one section.")
   })
 })

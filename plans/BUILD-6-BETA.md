@@ -233,3 +233,15 @@ The Settings Delete Account sheet now says "only your own sign-in and profile ar
 - `app/api/parse-schedule/route.ts`: the consent check (`lib/server/consentGate.ts`, `aiConsentGranted`) runs right after sign-in, before the body is read; refusal is 403 `{ error: "AI consent required", code: "consent_required" }`, no text, nothing logged. `lib/parseClient.ts` returns `consentRequired` for it.
 - Text in one place: `AI_CONSENT_LEAD` + `AI_CONSENT_TEXT` = `AI_CONSENT_PROMPT` in `lib/consent.ts`.
 - Tests: `lib/consentAtParse.test.ts`; older consent tests updated (`lib/consent.test.ts`, `lib/signUp.test.ts`, `lib/optionalChild.test.ts`, `lib/parseFlow.test.ts`, `lib/server.routes.test.ts`).
+
+---
+
+## TestFlight build 6 follow-ups (Project Owner, 2026-12-15): Tasks 65-67
+
+### Task 65: first-run fixes
+- A. `components/PlanParser.tsx` paste step: `PASTE_WHOLE_SECTION` (`lib/parseClient.ts`) "Copy the whole Plan of Care section, from the start through the next visit, and paste it here." directly above the paste box, same style as the existing instruction. Shown in setup, New Cycle and Re-parse (one component).
+- B. Onboarding confirmation (step 4): buffer days come from `bufferAtStart` (`lib/bufferInfo.ts`), which calls Today's `calculateBufferFromProgress` with the same arguments (total treatment weeks, slowest food's week, completed days = day - 1, travel day). The ⓘ button and explanation sheet moved out of `DailyView` into `components/BufferInfo.tsx` (`BufferInfoButton`, `BufferInfoSheet`) and the text into `getBufferInfoCopy` in `lib/bufferInfo.ts`; Today and onboarding both use them. With no date, Next appointment and Buffer days both show "Add date", which returns to the date step (step 2). A dash remains only when a date is set but nothing can be counted (no treatment foods, or the date is today or past), the same as Today.
+- C. User-visible "Weekly" group labels renamed to "Non-daily": see the string list in the Task 65 report. Code identifiers, the `"weekly"` value, `morning-weekly-` keys and the prompt are unchanged.
+- D. No logic change (see Known limitations in BRIEF.md).
+- E. Recorded only (see Known limitations in BRIEF.md).
+- Tests: `lib/firstRunFixes.test.ts`; `lib/groupsManager.sections.test.ts` updated for the renamed help text.

@@ -131,7 +131,7 @@ export default function GroupsManager({ schedule, groups, onChange }: GroupsMana
                   </span>
                   {mixed && (
                     <p className="text-xs text-amber-700 mt-1">
-                      Mixes daily and weekly foods, so it shows as separate rows. Untick the foods in one section.
+                      Mixes daily and non-daily foods, so it shows as separate rows. Untick the foods in one section.
                     </p>
                   )}
                 </div>

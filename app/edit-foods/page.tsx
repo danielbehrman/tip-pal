@@ -224,7 +224,7 @@ export default function EditFoodsPage() {
                 style={{ border: "0.5px solid var(--color-primary-border)", minHeight: 44 }}
               >
                 <option value="daily">Daily maintenance food</option>
-                <option value="weekly">Weekly maintenance food</option>
+                <option value="weekly">Non-daily maintenance food</option>
                 {!onboarded && <option value="treatment">Treatment food (week 1 dose)</option>}
                 <option value="medication">Daily medication</option>
               </select>
@@ -331,7 +331,7 @@ export default function EditFoodsPage() {
         </div>
 
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--color-text-secondary)" }}>Weekly foods</p>
+          <p className="text-xs font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--color-text-secondary)" }}>Non-daily foods</p>
           <div className="bg-white rounded-xl overflow-hidden" style={{ border: "0.5px solid var(--color-primary-border)" }}>
             {schedule.weeklyFoods.map((food, i) => (
               <div key={food.name}>

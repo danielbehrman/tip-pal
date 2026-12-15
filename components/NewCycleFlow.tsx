@@ -278,7 +278,7 @@ export default function NewCycleFlow({ variant }: { variant: "new-cycle" | "re-p
             </p>
             <ul className="flex flex-col gap-2">
               {[
-                "All foods (treatment, maintenance, weekly) are replaced with the new plan of care",
+                "All foods (treatment, maintenance, non-daily) are replaced with the new plan of care",
                 "Position resets to Week 1, Day 1",
                 "Your medications stay the same unless you change them on the review screen",
                 "Your full dosing history is preserved",

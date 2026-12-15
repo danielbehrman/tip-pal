@@ -6,6 +6,10 @@ import type { ParsedSchedule } from "./types"
 export const PASTE_INSTRUCTIONS =
   "Paste only the food, medication and next-visit parts of your plan. Leave out names, dates of birth, record numbers, addresses and provider details."
 
+// Task 65A: shown directly above the paste box.
+export const PASTE_WHOLE_SECTION =
+  "Copy the whole Plan of Care section, from the start through the next visit, and paste it here."
+
 /** The parse route's error code when the account has no "granted" AI consent (Task 64). */
 export const CONSENT_REQUIRED_CODE = "consent_required"
 
