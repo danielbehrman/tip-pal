@@ -55,10 +55,10 @@ describe("D13: privacy page matches the draft", () => {
 })
 
 describe("bug 7: shared family on delete", () => {
-  const SHARED = "If you share a family with another account, deleting your account removes only your own sign-in. The family's schedule, history, name and photo stay for the other account until the last member deletes their account."
-  it("the policy says only your own sign-in is removed in a shared family", () => {
+  const SHARED = "If you share a family with another account, the family's schedule, history, name and photo stay for the other account until the last member deletes their account."
+  it("the policy says only your own sign-in and profile are removed in a shared family (Task 61)", () => {
     expect(policyText()).toContain(SHARED)
-    expect(policyText()).toContain("delete your account and all its data, in Settings or by email (in a shared family, only your own sign-in is removed)")
+    expect(policyText()).toContain("delete your account and all its data, in Settings or by email (in a shared family, only your own sign-in and profile are removed)")
   })
   it("the Delete Account sheet says the same", () => {
     const settings = readFileSync(join(__dirname, "..", "app", "settings", "page.tsx"), "utf8")
@@ -69,11 +69,8 @@ describe("bug 7: shared family on delete", () => {
 describe("Task 59: privacy wording corrections (2026-12-14)", () => {
   const app = policyText().join("\n")
   const docs = body
-  it("no backup claim; deletion is immediate from the database", () => {
-    for (const t of [app, docs]) {
-      expect(t).not.toMatch(/backup/i)
-      expect(t).toContain("When you delete your account, your data is deleted from our database immediately.")
-    }
+  it("no backup claim", () => {
+    for (const t of [app, docs]) expect(t).not.toMatch(/backup/i)
   })
   it("Anthropic: only the 30-day wording, no other retention or training claim", () => {
     for (const t of [app, docs]) {
@@ -90,5 +87,29 @@ describe("Task 59: privacy wording corrections (2026-12-14)", () => {
     const { PRIVACY_EFFECTIVE } = await import("./privacyPolicy")
     expect(PRIVACY_EFFECTIVE).toBe("December 14, 2026")
     expect(draft).toContain("Effective: December 14, 2026")
+  })
+})
+
+describe("Task 61: the deletion sentence matches lib/server/deleteAccount.ts", () => {
+  const SENTENCE = "When you delete your account, your sign-in and profile are deleted from our database immediately. If you are the last member of your family, all of the family's data is deleted at the same time. If other members remain, the family's records stay for them."
+  const app = policyText().join("\n")
+  it("is word for word the same in the app and the draft", () => {
+    expect(app).toContain(SENTENCE)
+    expect(body).toContain(SENTENCE)
+  })
+  it("covers the last-member case and the shared-family case", () => {
+    expect(SENTENCE).toMatch(/last member of your family, all of the family's data is deleted/)
+    expect(SENTENCE).toMatch(/other members remain, the family's records stay for them/)
+  })
+  it("the code does what it says: sign-in always, the family when last, otherwise only the profile", () => {
+    const code = readFileSync(join(__dirname, "server", "deleteAccount.ts"), "utf8")
+    expect(code).toContain("auth.admin.deleteUser(userId)")
+    expect(code).toMatch(/if \(lastMember\) \{[\s\S]*from\("families"\)\.delete\(\)[\s\S]*\} else \{[\s\S]*from\("profiles"\)\.delete\(\)\.eq\("id", userId\)/)
+  })
+  it("no text says deleting removes only the sign-in, or that all data goes in every case", () => {
+    for (const t of [app, body]) {
+      expect(t).not.toMatch(/only your own sign-in(?! and profile)/)
+      expect(t).not.toContain("your data is deleted from our database immediately")
+    }
   })
 })

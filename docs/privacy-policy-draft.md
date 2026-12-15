@@ -57,18 +57,18 @@ Apple handles TestFlight. If you send beta feedback or screenshots, Apple passes
 ## How long we keep it
 We keep your data until you delete it. You can delete your account and all its data in Settings.
 
-If you share a family with another account, deleting your account removes only your own sign-in. The family's schedule, history, name and photo stay for the other account until the last member deletes their account.
+If you share a family with another account, the family's schedule, history, name and photo stay for the other account until the last member deletes their account.
 
 ## Your choices and rights
 You can ask to:
 - confirm what we hold about you and get a copy, including a list of who it was shared with
 - correct it
-- delete your account and all its data, in Settings or by email (in a shared family, only your own sign-in is removed)
+- delete your account and all its data, in Settings or by email (in a shared family, only your own sign-in and profile are removed)
 - withdraw your consent
 
 The name and photo are optional, and you can remove them at any time.
 
-Email daniel@behrman.dev from your account address. We respond within 45 days. If we need up to 45 more days, we will tell you why. When you delete your account, your data is deleted from our database immediately. We tell our providers to delete it too.
+Email daniel@behrman.dev from your account address. We respond within 45 days. If we need up to 45 more days, we will tell you why. When you delete your account, your sign-in and profile are deleted from our database immediately. If you are the last member of your family, all of the family's data is deleted at the same time. If other members remain, the family's records stay for them. We tell our providers to delete it too.
 
 If we decline a request, reply with "Appeal" in the subject line. We will answer in writing within 45 days. If your appeal is denied, you can contact the Washington State Attorney General.
 
