@@ -217,3 +217,6 @@ The page reads its own URL hash and query string (no Supabase client). Any of `e
 
 ### Task 62: consistency fixes (Project Owner, 2026-12-14)
 The Settings Delete Account sheet now says "only your own sign-in and profile are removed" (matches the policy and `lib/server/deleteAccount.ts`). README contact is support@behrman.dev. Test: no app, lib, component, draft or README text says "only your own sign-in" without "and profile".
+
+### Task 63: deletion email matches the policy and the code (Project Owner, 2026-12-14)
+`lib/server/email.ts`: the backup sentence is removed; the last line is "If you did not ask for this, email support@behrman.dev." (from `SUPPORT_EMAIL`); both branches say "sign-in and profile", and the last-member branch says all of the family's data was deleted too. Sender unchanged (MAIL_FROM). Tests in `lib/accountDeletion.test.ts`.

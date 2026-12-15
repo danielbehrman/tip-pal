@@ -8,7 +8,7 @@ const read = (...p: string[]) => readFileSync(join(__dirname, "..", ...p), "utf8
 
 describe("Task 54: deletion confirmation email", () => {
   it("says what was deleted, for the last member and for a shared family", () => {
-    expect(deletionEmail("a@example.test", true).text).toContain("your family's data")
+    expect(deletionEmail("a@example.test", true).text).toContain("all of the family's data")
     expect(deletionEmail("a@example.test", false).text).toContain("stay for them")
     expect(deletionEmail("a@example.test", true).subject).toBe("Your Tip Pal account has been deleted")
   })
@@ -86,5 +86,45 @@ describe("Task 55: email verification required", () => {
   })
   it("sign up needs an email address", () => {
     expect(read("app", "login", "page.tsx")).toMatch(/type="email"[\s\S]{0,200}required/)
+  })
+})
+
+describe("Task 63: the deletion email matches the policy and the code", () => {
+  const last = deletionEmail("a@example.test", true).text
+  const shared = deletionEmail("a@example.test", false).text
+  const src = read("lib", "server", "email.ts")
+  it("no email text mentions backups", () => {
+    for (const t of [last, shared]) expect(t).not.toMatch(/backup/i)
+    expect(src).not.toMatch(/backup/i)
+  })
+  it("points to SUPPORT_EMAIL, never 'reply to this email'", async () => {
+    const { SUPPORT_EMAIL } = await import("./contact")
+    for (const t of [last, shared]) {
+      expect(t).toContain(`If you did not ask for this, email ${SUPPORT_EMAIL}.`)
+      expect(t).not.toMatch(/reply to this email/i)
+    }
+    expect(src).toContain('import { SUPPORT_EMAIL } from "../contact"')
+    expect(src).not.toContain("support@behrman.dev")
+  })
+  it("both branches say sign-in and profile, like the policy and deleteAccount.ts", () => {
+    for (const t of [last, shared]) {
+      expect(t).toContain("Your Tip Pal sign-in and profile have been deleted.")
+      expect(t).not.toMatch(/sign-in (has|have) been deleted/)
+    }
+    expect(last).toContain("You were the last member of your family, so all of the family's data")
+    expect(last).toContain("has been deleted too.")
+    expect(shared).toContain("so the family's schedule, history, name and photo stay for them.")
+    const policy = read("lib", "privacyPolicy.ts")
+    expect(policy).toContain("your sign-in and profile are deleted from our database immediately")
+    expect(policy).toContain("If you are the last member of your family, all of the family's data is deleted at the same time.")
+    expect(policy).toContain("If other members remain, the family's records stay for them.")
+  })
+  it("the sender is unchanged: MAIL_FROM, no address written in the code", async () => {
+    expect(src).toContain("from: process.env.MAIL_FROM")
+    expect(src).not.toMatch(/no-reply@/)
+    const f = vi.fn(async () => new Response("{}", { status: 200 }))
+    await sendEmail(deletionEmail("a@example.test", false), { apiKey: "k", from: "Tip Pal <no-reply@mail.example.test>" }, f as unknown as typeof fetch)
+    const [, init] = f.mock.calls[0] as unknown as [string, RequestInit]
+    expect(JSON.parse(init.body as string).from).toBe("Tip Pal <no-reply@mail.example.test>")
   })
 })

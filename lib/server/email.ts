@@ -1,6 +1,7 @@
 // Account-deletion confirmation email, sent through Resend's HTTP API (no package).
 // Best effort: it runs only after the account is deleted, never blocks the deletion,
 // and is skipped when RESEND_API_KEY or MAIL_FROM is not set.
+import { SUPPORT_EMAIL } from "../contact"
 
 export interface DeletionEmail {
   to: string
@@ -10,15 +11,15 @@ export interface DeletionEmail {
 
 export function deletionEmail(to: string, familyDeleted: boolean): DeletionEmail {
   const what = familyDeleted
-    ? "Your sign-in and your family's data in Tip Pal (schedule, dosing history, positions, groups and photo) have been deleted."
-    : "Your Tip Pal sign-in has been deleted. You shared your family with another account, so the family's schedule, history, name and photo stay for them."
+    ? "Your Tip Pal sign-in and profile have been deleted. You were the last member of your family, so all of the family's data (schedule, dosing history, positions, groups and photo) has been deleted too."
+    : "Your Tip Pal sign-in and profile have been deleted. You shared your family with another account, so the family's schedule, history, name and photo stay for them."
   return {
     to,
     subject: "Your Tip Pal account has been deleted",
     text: [
       what,
-      "This cannot be undone. Deleted data is removed from backups within six months.",
-      "If you did not ask for this, reply to this email.",
+      "This cannot be undone.",
+      `If you did not ask for this, email ${SUPPORT_EMAIL}.`,
       "Tip Pal",
     ].join("\n\n"),
   }
