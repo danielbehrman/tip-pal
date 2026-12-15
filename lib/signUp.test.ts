@@ -24,7 +24,7 @@ describe("bug 6: sign-up requires an 18 or older confirmation", () => {
     expect(ADULT_REQUIRED_TEXT).toMatch(/18 or older/)
   })
   it("handleSignUp sends the metadata from signUpMetadata and checks the box first", () => {
-    expect(login).toMatch(/if \(!adultConfirmed\)/)
+    expect(login).toContain("signUpFormError({ adultConfirmed, password, confirmPassword })") // Task 70: 18 or older is checked first inside it
     expect(login).toContain("signUpMetadata({ adultConfirmed })")
   })
 })

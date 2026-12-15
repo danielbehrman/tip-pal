@@ -279,3 +279,10 @@ The Settings Delete Account sheet now says "only your own sign-in and profile ar
 ### Build 7 version bump
 - `CURRENT_PROJECT_VERSION` 6 to 7 (both configurations); `MARKETING_VERSION` stays 1.0. iOS project differences from build 6 (tag `build-6`): the "tippal" URL scheme in Info.plist (Task 67) and the build number only; no entitlements, same two plugins (splash-screen 7.0.5, status-bar 7.0.6).
 - Release order (Task 67): push main together with build 7, not before, so the web "Open Tip Pal" link never runs ahead of a build that has the scheme.
+
+### Task 70: confirm password on sign-up (build 7, build number unchanged)
+- `app/login/page.tsx`, sign-up form only: a "Confirm password" field directly under the password field's "At least 8 characters" hint. Both fields: 16px text, at least 44px tall, `autoComplete="new-password"` (iOS can suggest a strong password and fill both), and an `aria-label` ("Password", "Confirm password"). Sign-in, forgot password and the reset page are unchanged.
+- `signUpFormError` in `lib/signUp.ts` runs the checks in order before Supabase: 18 or older, then the minimum length (Task 58), then the two fields match. Any failure shows its message and returns without calling Supabase.
+- Mismatch message: the shared `PASSWORDS_DONT_MATCH_TEXT` in `lib/passwordRules.ts`, changed to "Passwords do not match." It was "The two passwords don't match. Type the same password in both fields.", so the reset page now shows the shorter text too (one copy, used by both).
+- The confirm value lives only in the form's state and the check; it is not sent, stored or logged.
+- Tests: `lib/signUpConfirm.test.ts`; `lib/signUpPassword.test.ts`, `lib/signUp.test.ts` and `lib/consentAtParse.test.ts` updated for the shared check.

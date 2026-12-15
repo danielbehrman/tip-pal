@@ -35,9 +35,9 @@ describe("Task 64: sign-up no longer asks for AI consent", () => {
   })
   it("keeps the 18-or-older check, the password hint and rule, and the privacy policy link", () => {
     expect(login).toContain("{ADULT_LABEL}")
-    expect(login).toMatch(/if \(!adultConfirmed\) \{ setError\(ADULT_REQUIRED_TEXT\); return \}/)
+    expect(login).toContain("signUpFormError({ adultConfirmed, password, confirmPassword })") // Task 70
     expect(login).toContain("{PASSWORD_HINT}")
-    expect(login).toContain("passwordLengthError(password)")
+    expect(readFileSync(join(root, "lib", "signUp.ts"), "utf8")).toContain("passwordLengthError(opts.password)")
     expect(login).toMatch(/href="\/privacy"/)
   })
 })

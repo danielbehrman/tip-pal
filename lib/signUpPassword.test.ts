@@ -31,13 +31,14 @@ describe("Task 58: password rule on sign-up", () => {
     expect(login).toMatch(/autoComplete="new-password"[\s\S]{0,250}aria-describedby="signup-password-hint"[\s\S]{0,300}\/>\s*<p id="signup-password-hint"[^>]*>\{PASSWORD_HINT\}<\/p>/)
   })
   it("the check runs before auth.signUp and returns without calling it; the 18-or-older check stays first", () => {
+    // Task 70: the checks moved into signUpFormError (lib/signUp.ts), which keeps the 18-or-older check first.
     const signUp = handler("handleSignUp")
-    const adult = signUp.indexOf("if (!adultConfirmed) { setError(ADULT_REQUIRED_TEXT); return }")
-    const check = signUp.indexOf("passwordLengthError(password)")
-    expect(adult).toBeGreaterThan(-1)
-    expect(check).toBeGreaterThan(adult)
+    const check = signUp.indexOf("signUpFormError({ adultConfirmed, password, confirmPassword })")
+    expect(check).toBeGreaterThan(-1)
     expect(check).toBeLessThan(signUp.indexOf("auth.signUp("))
-    expect(signUp).toMatch(/if \(tooShort\) \{ setError\(tooShort\); return \}/)
+    expect(signUp).toMatch(/if \(problem\) \{ setError\(problem\); return \}/)
+    const helper = readFileSync(join(__dirname, "signUp.ts"), "utf8")
+    expect(helper.indexOf("if (!opts.adultConfirmed) return ADULT_REQUIRED_TEXT")).toBeLessThan(helper.indexOf("passwordLengthError(opts.password)"))
   })
   it("sign-in has no length check, so existing shorter passwords still sign in", () => {
     const signIn = handler("handleSignIn")

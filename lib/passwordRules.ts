@@ -7,7 +7,8 @@ export const MIN_PASSWORD_LENGTH = 8
 
 export const PASSWORD_HINT = `At least ${MIN_PASSWORD_LENGTH} characters`
 export const PASSWORD_TOO_SHORT_TEXT = `Use at least ${MIN_PASSWORD_LENGTH} characters.`
-export const PASSWORDS_DONT_MATCH_TEXT = "The two passwords don't match. Type the same password in both fields."
+// Task 70: one message for both password pairs (reset page and sign-up).
+export const PASSWORDS_DONT_MATCH_TEXT = "Passwords do not match."
 
 export const PASSWORD_UPDATED_TEXT = "Password updated. Return to the Tip Pal app and sign in."
 export const RESET_LINK_EXPIRED_TEXT = "This link has expired or was already used. Request a new one."

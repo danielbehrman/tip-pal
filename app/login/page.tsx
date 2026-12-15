@@ -7,10 +7,10 @@ import Link from "next/link"
 import { getSession, getClient } from "@/lib/supabase"
 import { isEmailConfirmed } from "@/lib/emailVerified"
 import { classifySignInError, signInErrorText } from "@/lib/authMessages"
-import { signUpMetadata, ADULT_LABEL, ADULT_REQUIRED_TEXT } from "@/lib/signUp"
+import { signUpMetadata, signUpFormError, ADULT_LABEL, ADULT_REQUIRED_TEXT } from "@/lib/signUp"
 import { RESEND_IDLE, ResendStatus, afterResend, cooldownSecondsLeft, resendButtonView, SPAM_FOLDER_TEXT } from "@/lib/resendCooldown"
 import { authRedirectUrl, RESET_PASSWORD_PATH, EMAIL_CONFIRMED_PATH } from "@/lib/appUrl"
-import { PASSWORD_HINT, passwordLengthError } from "@/lib/passwordRules"
+import { PASSWORD_HINT } from "@/lib/passwordRules"
 
 type Mode = "signin" | "signup" | "forgot" | "check-email"
 
@@ -19,6 +19,7 @@ export default function LoginPage() {
   const [mode, setMode] = useState<Mode>("signin")
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
+  const [confirmPassword, setConfirmPassword] = useState("") // Task 70: sign-up only
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [forgotSent, setForgotSent] = useState(false)
@@ -110,10 +111,10 @@ export default function LoginPage() {
 
   async function handleSignUp(e: React.FormEvent) {
     e.preventDefault()
-    if (!adultConfirmed) { setError(ADULT_REQUIRED_TEXT); return }
-    // Task 58: the length rule is checked here, so Supabase is not called with a short password.
-    const tooShort = passwordLengthError(password)
-    if (tooShort) { setError(tooShort); return }
+    // Task 70: 18 or older, then the length rule (Task 58), then the two fields match;
+    // any failure stops here, so Supabase is not called.
+    const problem = signUpFormError({ adultConfirmed, password, confirmPassword })
+    if (problem) { setError(problem); return }
     setLoading(true)
     setError(null)
     // Bug 6: the 18 or older confirmation travels as metadata. Task 64: AI consent is
@@ -255,15 +256,28 @@ export default function LoginPage() {
             <input
               type="password"
               placeholder="Password"
+              aria-label="Password"
               autoComplete="new-password"
               value={password}
               onChange={e => setPassword(e.target.value)}
               required
               aria-describedby="signup-password-hint"
               className="w-full px-4 py-3 text-base rounded-xl outline-none"
-              style={{ border: "0.5px solid var(--color-primary-border)", background: "#fff", color: "var(--color-text-primary)" }}
+              style={{ border: "0.5px solid var(--color-primary-border)", background: "#fff", color: "var(--color-text-primary)", minHeight: 44 }}
             />
             <p id="signup-password-hint" className="text-sm -mt-2" style={{ color: "var(--color-text-secondary)" }}>{PASSWORD_HINT}</p>
+            {/* Task 70: confirm password, sign-up only. */}
+            <input
+              type="password"
+              placeholder="Confirm password"
+              aria-label="Confirm password"
+              autoComplete="new-password"
+              value={confirmPassword}
+              onChange={e => setConfirmPassword(e.target.value)}
+              required
+              className="w-full px-4 py-3 text-base rounded-xl outline-none"
+              style={{ border: "0.5px solid var(--color-primary-border)", background: "#fff", color: "var(--color-text-primary)", minHeight: 44 }}
+            />
             <label className="flex items-center gap-3 text-sm font-semibold" style={{ color: "var(--color-text-primary)", minHeight: 44 }}>
               <input
                 type="checkbox"
