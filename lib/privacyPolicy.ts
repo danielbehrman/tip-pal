@@ -2,6 +2,8 @@
 // (without its DRAFT line and its "Before publishing" checklist); lib/privacyPolicy.test.ts
 // checks every line of the draft is here. Change the draft and this together.
 
+import { SUPPORT_EMAIL } from "./contact"
+
 export const PRIVACY_EFFECTIVE = "December 14, 2026"
 
 export type Block =
@@ -115,7 +117,7 @@ export const PRIVACY_SECTIONS: Section[] = [
         ],
       },
       { kind: "p", text: "The name and photo are optional, and you can remove them at any time." },
-      { kind: "p", text: "Email daniel@behrman.dev from your account address. We respond within 45 days. If we need up to 45 more days, we will tell you why. When you delete your account, your sign-in and profile are deleted from our database immediately. If you are the last member of your family, all of the family's data is deleted at the same time. If other members remain, the family's records stay for them. We tell our providers to delete it too." },
+      { kind: "p", text: `Email ${SUPPORT_EMAIL} from your account address. We respond within 45 days. If we need up to 45 more days, we will tell you why. When you delete your account, your sign-in and profile are deleted from our database immediately. If you are the last member of your family, all of the family's data is deleted at the same time. If other members remain, the family's records stay for them. We tell our providers to delete it too.` },
       { kind: "p", text: "If we decline a request, reply with \"Appeal\" in the subject line. We will answer in writing within 45 days. If your appeal is denied, you can contact the Washington State Attorney General." },
     ],
   },
@@ -129,6 +131,6 @@ export const PRIVACY_SECTIONS: Section[] = [
   },
   {
     heading: "Contact",
-    blocks: [{ kind: "p", text: "daniel@behrman.dev" }],
+    blocks: [{ kind: "p", text: SUPPORT_EMAIL }],
   },
 ]

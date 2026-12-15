@@ -113,3 +113,24 @@ describe("Task 61: the deletion sentence matches lib/server/deleteAccount.ts", (
     }
   })
 })
+
+describe("Task 61: contact address", () => {
+  it("one shared constant, support@behrman.dev", async () => {
+    const { SUPPORT_EMAIL } = await import("./contact")
+    expect(SUPPORT_EMAIL).toBe("support@behrman.dev")
+    expect(readFileSync(join(__dirname, "privacyPolicy.ts"), "utf8")).toContain('import { SUPPORT_EMAIL } from "./contact"')
+  })
+  it("the policy (app and draft) gives support@behrman.dev, in the request paragraph and under Contact", () => {
+    const app = policyText()
+    expect(app).toContain("support@behrman.dev")
+    expect(app.some(t => t.startsWith("Email support@behrman.dev from your account address."))).toBe(true)
+    expect(draft).toMatch(/## Contact\nsupport@behrman\.dev\n/)
+  })
+  it("no other email address anywhere in the policy, so the old contact address is gone", () => {
+    for (const t of [policyText().join("\n"), draft]) {
+      const addresses = t.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g) ?? []
+      expect(addresses.length).toBeGreaterThan(0)
+      for (const a of addresses) expect(a).toBe("support@behrman.dev")
+    }
+  })
+})

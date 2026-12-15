@@ -68,7 +68,7 @@ You can ask to:
 
 The name and photo are optional, and you can remove them at any time.
 
-Email daniel@behrman.dev from your account address. We respond within 45 days. If we need up to 45 more days, we will tell you why. When you delete your account, your sign-in and profile are deleted from our database immediately. If you are the last member of your family, all of the family's data is deleted at the same time. If other members remain, the family's records stay for them. We tell our providers to delete it too.
+Email support@behrman.dev from your account address. We respond within 45 days. If we need up to 45 more days, we will tell you why. When you delete your account, your sign-in and profile are deleted from our database immediately. If you are the last member of your family, all of the family's data is deleted at the same time. If other members remain, the family's records stay for them. We tell our providers to delete it too.
 
 If we decline a request, reply with "Appeal" in the subject line. We will answer in writing within 45 days. If your appeal is denied, you can contact the Washington State Attorney General.
 
@@ -79,7 +79,7 @@ Data is encrypted in transit, and access rules limit each account to its own fam
 We will post changes here with a new date. We will ask for your consent before collecting or sharing new kinds of data, or using data for a new purpose.
 
 ## Contact
-daniel@behrman.dev
+support@behrman.dev
 
 ---
 
