@@ -62,7 +62,7 @@ describe("bug 7: shared family on delete", () => {
   })
   it("the Delete Account sheet says the same", () => {
     const settings = readFileSync(join(__dirname, "..", "app", "settings", "page.tsx"), "utf8")
-    expect(settings).toContain("If you share this family with another account, only your own sign-in is removed. The family's schedule, history, name and photo stay for them.")
+    expect(settings).toContain("If you share this family with another account, only your own sign-in and profile are removed. The family's schedule, history, name and photo stay for them.")
   })
 })
 
@@ -132,5 +132,27 @@ describe("Task 61: contact address", () => {
       expect(addresses.length).toBeGreaterThan(0)
       for (const a of addresses) expect(a).toBe("support@behrman.dev")
     }
+  })
+})
+
+describe("Task 62: no user-facing string says only the sign-in is removed", () => {
+  // Every app source file and the policy draft; tests excluded.
+  const { readdirSync, statSync } = require("fs") as typeof import("fs")
+  const files: string[] = []
+  const walk = (dir: string) => {
+    for (const name of readdirSync(dir)) {
+      const p = join(dir, name)
+      if (statSync(p).isDirectory()) walk(p)
+      else if (/\.(tsx?|md)$/.test(name) && !/\.test\.ts$/.test(name)) files.push(p)
+    }
+  }
+  for (const d of ["app", "components", "lib"]) walk(join(__dirname, "..", d))
+  files.push(join(__dirname, "..", "docs", "privacy-policy-draft.md"), join(__dirname, "..", "README.md"))
+  it("every 'only your own sign-in' is followed by 'and profile'", () => {
+    const hits = files.flatMap(f => (readFileSync(f, "utf8").match(/only your own sign-in(?! and profile)/g) ?? []).map(() => f))
+    expect(hits).toEqual([])
+  })
+  it("the Settings sheet says sign-in and profile", () => {
+    expect(readFileSync(join(__dirname, "..", "app", "settings", "page.tsx"), "utf8")).toContain("only your own sign-in and profile are removed")
   })
 })

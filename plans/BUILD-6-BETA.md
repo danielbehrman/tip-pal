@@ -214,3 +214,6 @@ The page reads its own URL hash and query string (no Supabase client). Any of `e
 ### Task 61: deletion sentence and contact address (Project Owner, 2026-12-14)
 - Part A: the Task 59 sentence now matches `lib/server/deleteAccount.ts`: "When you delete your account, your sign-in and profile are deleted from our database immediately. If you are the last member of your family, all of the family's data is deleted at the same time. If other members remain, the family's records stay for them." "How long we keep it" no longer says a shared-family deletion removes only the sign-in (it also removes the profile); it keeps only what stays for the other account. The rights list item now says "only your own sign-in and profile are removed". App and draft identical.
 - Part B: the policy's contact address is now `support@behrman.dev`, from one constant (`SUPPORT_EMAIL` in `lib/contact.ts`). The sending address and MAIL_FROM are unchanged.
+
+### Task 62: consistency fixes (Project Owner, 2026-12-14)
+The Settings Delete Account sheet now says "only your own sign-in and profile are removed" (matches the policy and `lib/server/deleteAccount.ts`). README contact is support@behrman.dev. Test: no app, lib, component, draft or README text says "only your own sign-in" without "and profile".
