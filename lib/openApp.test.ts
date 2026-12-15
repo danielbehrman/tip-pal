@@ -68,28 +68,30 @@ describe("Task 67: the Open Tip Pal link", () => {
 })
 
 describe("Task 67: /email-confirmed", () => {
-  const render = async (status: "checking" | "confirmed" | "expired") => {
+  const render = async (status: "checking" | "confirmed" | "expired", appleMobile = true) => {
     const { EmailConfirmedView } = await import("../components/EmailConfirmedMessage")
-    return renderToStaticMarkup(createElement(EmailConfirmedView, { status }))
+    return renderToStaticMarkup(createElement(EmailConfirmedView, { status, appleMobile }))
   }
   it("never imports Supabase, directly or through anything it imports", () => {
     const files = importGraph("app/email-confirmed/page.tsx")
     expect(files).toContain("components/EmailConfirmedMessage.tsx")
     expect(files).toContain("components/OpenAppButton.tsx")
+    expect(files).toContain("components/AppReturnButtons.tsx")
     for (const f of files) {
       expect(f).not.toMatch(/supabase/i)
       expect(read(f), f).not.toMatch(/@supabase|lib\/supabase|getClient/)
     }
   })
-  it("confirmed: the Open Tip Pal button; expired and checking: none", async () => {
+  it("confirmed on iPhone or iPad: the Open Tip Pal button; expired and checking: none", async () => {
     const confirmed = await render("confirmed")
     expect(confirmed).toContain('href="tippal://signin"')
     expect(confirmed).toContain(">Open Tip Pal<")
     expect(await render("expired")).not.toMatch(/tippal:|Open Tip Pal/)
     expect(await render("checking")).toBe("")
   })
-  it("the web Go to sign in link stays as the fallback in both states", () => {
-    expect(read("app", "email-confirmed", "page.tsx")).toMatch(/<EmailConfirmedMessage \/>\s*<Link\s+href="\/login"[\s\S]{0,200}Go to sign in/)
+  it("the web Go to sign in link stays as the fallback in both states", async () => {
+    expect(read("app", "email-confirmed", "page.tsx")).toContain("<EmailConfirmedMessage />")
+    for (const status of ["confirmed", "expired"] as const) expect(await render(status)).toContain('href="/login"')
   })
   it("opens the app by itself only when confirmed, and only on iPhone or iPad", async () => {
     const { shouldAutoOpenApp } = await import("../components/EmailConfirmedMessage")
@@ -120,20 +122,67 @@ describe("Task 67: /reset-password success screen", () => {
     const start = page.indexOf(`{status === "${status}" && (`)
     return page.slice(start, page.indexOf("\n      )}\n", start))
   }
-  it("Open Tip Pal appears in the success state only, above the Go to sign in fallback", () => {
-    expect(page.match(/<OpenAppButton \/>/g)).toHaveLength(1)
+  it("Open Tip Pal (via AppReturnButtons) appears in the success state only, after the message", () => {
+    expect(page).not.toContain("OpenAppButton")
+    expect(page.match(/<AppReturnButtons \/>/g)).toHaveLength(1)
     const done = block("done")
-    expect(done).toContain("<OpenAppButton />")
-    expect(done.indexOf("<OpenAppButton />")).toBeGreaterThan(done.indexOf("PASSWORD_UPDATED_TEXT"))
-    expect(done.indexOf("<OpenAppButton />")).toBeLessThan(done.indexOf('href="/login"'))
-    expect(block("expired")).not.toContain("OpenAppButton")
-    expect(block("checking")).not.toContain("OpenAppButton")
+    expect(done).toContain("<AppReturnButtons />")
+    expect(done.indexOf("<AppReturnButtons />")).toBeGreaterThan(done.indexOf("PASSWORD_UPDATED_TEXT"))
+    expect(block("expired")).not.toContain("AppReturnButtons")
+    expect(block("checking")).not.toContain("AppReturnButtons")
     const form = page.slice(page.indexOf('{(status === "ready" || status === "saving") && ('), page.indexOf('{status === "done" && ('))
-    expect(form).not.toContain("OpenAppButton")
+    expect(form).not.toContain("AppReturnButtons")
   })
   it("never opens the app by itself, and the reset itself is unchanged", () => {
     expect(page).not.toMatch(/window\.location|APP_OPEN_URL|shouldAutoOpenApp/)
     expect(page).toContain('await client.auth.signOut({ scope: "local" }).catch(() => {})')
     expect(page).toContain("await client.auth.updateUser({ password })")
+  })
+})
+
+describe("Task 68: button order and style by device", () => {
+  const renderButtons = async (appleMobile: boolean) => {
+    const { AppReturnButtonsView } = await import("../components/AppReturnButtons")
+    return renderToStaticMarkup(createElement(AppReturnButtonsView, { appleMobile }))
+  }
+  const anchors = (html: string) => [...html.matchAll(/<a ([^>]*)>([^<]*)<\/a>/g)].map(m => ({ attrs: m[1], text: m[2] }))
+  it("iPhone and iPad: Open Tip Pal is the blue primary button, then a grey Go to sign in", async () => {
+    const [open, signIn, ...rest] = anchors(await renderButtons(true))
+    expect(rest).toEqual([])
+    expect(open.text).toBe("Open Tip Pal")
+    expect(open.attrs).toContain('href="tippal://signin"')
+    expect(open.attrs).toContain("background:var(--color-primary-mid)")
+    expect(signIn.text).toBe("Go to sign in")
+    expect(signIn.attrs).toContain('href="/login"')
+    expect(signIn.attrs).toContain("background:var(--color-primary-border)")
+    expect(signIn.attrs).not.toContain("text-white")
+  })
+  it("every other device: no Open Tip Pal; Go to sign in is the blue primary button", async () => {
+    const html = await renderButtons(false)
+    expect(html).not.toMatch(/tippal:|Open Tip Pal/)
+    const [signIn, ...rest] = anchors(html)
+    expect(rest).toEqual([])
+    expect(signIn.text).toBe("Go to sign in")
+    expect(signIn.attrs).toContain("background:var(--color-primary-mid)")
+    expect(signIn.attrs).toContain("text-white")
+  })
+  it("/email-confirmed: confirmed off iPhone/iPad hides Open Tip Pal; expired never shows it, even on iPhone", async () => {
+    const { EmailConfirmedView } = await import("../components/EmailConfirmedMessage")
+    const r = (status: "confirmed" | "expired", appleMobile: boolean) => renderToStaticMarkup(createElement(EmailConfirmedView, { status, appleMobile }))
+    expect(r("confirmed", false)).not.toMatch(/tippal:|Open Tip Pal/)
+    expect(r("confirmed", false)).toContain("background:var(--color-primary-mid)")
+    expect(r("expired", true)).not.toMatch(/tippal:|Open Tip Pal/)
+    expect(r("confirmed", true).indexOf("Open Tip Pal")).toBeLessThan(r("confirmed", true).indexOf("Go to sign in"))
+  })
+  it("the device check is the existing one, on the client; the rendered link has no query string, hash or token", async () => {
+    const src = read("components", "AppReturnButtons.tsx")
+    expect(src).toMatch(/useEffect\(\(\) => \{\s*setApple\(isAppleMobileDevice\(navigator\.userAgent, navigator\.maxTouchPoints \?\? 0\)\)/)
+    expect(read("components", "EmailConfirmedMessage.tsx")).toContain("setAppleMobile(isAppleMobileDevice(navigator.userAgent, navigator.maxTouchPoints ?? 0))")
+    const hrefs = [...(await renderButtons(true)).matchAll(/href="([^"]*)"/g)].map(m => m[1])
+    expect(hrefs).toEqual(["tippal://signin", "/login"])
+    expect(hrefs[0]).not.toMatch(/[?#&=]/)
+  })
+  it("the automatic attempt is unchanged", () => {
+    expect(read("components", "EmailConfirmedMessage.tsx")).toMatch(/if \(!triedApp\.current && shouldAutoOpenApp\(s, navigator\.userAgent, navigator\.maxTouchPoints \?\? 0\)\) \{\s*triedApp\.current = true\s*window\.location\.href = APP_OPEN_URL/)
   })
 })

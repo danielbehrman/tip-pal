@@ -263,3 +263,11 @@ The Settings Delete Account sheet now says "only your own sign-in and profile ar
 - "Check your email" after sign-up already has "Back to sign in" (unchanged).
 - Release order: the scheme only works in builds that include it. Build 6 was archived without it. Push the web change together with the build that has the scheme, not before: until then, on an iPhone without that build, the automatic attempt makes Safari show an error that it cannot open the page.
 - Tests: `lib/openApp.test.ts`; `lib/emailConfirmed.test.ts` and `lib/passwordReset.test.ts` updated for the new code shape.
+
+## Build 7 (Project Owner, 2026-12-15): Tasks 68-69 and the version bump
+
+### Task 68: Open Tip Pal button styling by device
+- `components/AppReturnButtons.tsx` (no Supabase): on iPhone and iPad (the existing `isAppleMobileDevice` check, run on the client) "Open Tip Pal" is the blue primary button and "Go to sign in" is grey secondary (`--color-primary-border` background, primary text). On every other device "Open Tip Pal" is hidden and "Go to sign in" stays the blue primary button. Until the page has loaded in a browser the check is false, so the static HTML shows only the blue "Go to sign in".
+- /email-confirmed: the message component now renders "Go to sign in" too (moved from the page, still in every state). Confirmed: the device rule above. Expired: only the blue "Go to sign in", as before. The automatic open attempt is unchanged. Still static, no Supabase.
+- /reset-password: the success state uses the same buttons. The reset, the local-only sign-out and the other states are unchanged.
+- Tests: `lib/openApp.test.ts` (both device cases, link has no query string, hash or token); `lib/emailConfirmed.test.ts` and `lib/passwordReset.test.ts` updated for the moved link.

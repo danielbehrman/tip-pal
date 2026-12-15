@@ -79,7 +79,9 @@ describe("Task 56: recovery session detection and the expired-link state", () =>
     expect(page).toMatch(/if \(problem\) \{ setError\(problem\); return \}/)
   })
   it("on success: the message and a Go to sign in link; signs out this browser only", () => {
-    expect(page).toMatch(/status === "done"[\s\S]{0,200}PASSWORD_UPDATED_TEXT[\s\S]{0,200}href="\/login"[\s\S]{0,200}Go to sign in/)
+    // Task 68: Go to sign in comes from AppReturnButtons (blue, or grey under Open Tip Pal on iPhone and iPad).
+    expect(page).toMatch(/status === "done"[\s\S]{0,200}PASSWORD_UPDATED_TEXT[\s\S]{0,300}<AppReturnButtons \/>/)
+    expect(read("components", "AppReturnButtons.tsx")).toMatch(/href="\/login"[\s\S]{0,600}\{GO_TO_SIGN_IN\}/)
     expect(page).toContain('signOut({ scope: "local" })')
   })
   it("two password fields, 16px text and 44px targets", () => {

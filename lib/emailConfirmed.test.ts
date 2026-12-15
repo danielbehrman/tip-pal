@@ -11,8 +11,10 @@ describe("Task 57: /email-confirmed page", () => {
   it("shows the exact message and a sign-in link", () => {
     expect(EMAIL_CONFIRMED_TEXT).toBe("Your email is confirmed. Return to the Tip Pal app and sign in.")
     expect(page).toContain("<EmailConfirmedMessage />")
-    expect(page).toMatch(/href="\/login"[\s\S]{0,200}Go to sign in/)
-    expect(page).toMatch(/minHeight: 44/)
+    // Task 68: the sign-in link now lives in components/AppReturnButtons.tsx, rendered by the message.
+    const buttons = read("components", "AppReturnButtons.tsx")
+    expect(buttons).toMatch(/href="\/login"[\s\S]{0,600}\{GO_TO_SIGN_IN\}/)
+    expect(buttons.match(/minHeight: 44/g)).toHaveLength(2)
   })
   it("is static: no Supabase client, so the link never signs the browser in", () => {
     expect(page).not.toMatch(/supabase|getClient|"use client"/)
@@ -86,7 +88,9 @@ describe("Task 60: /email-confirmed expired state", () => {
   it("shows nothing until the URL is read, so the confirmed message never flashes on an expired link", async () => {
     expect(await render("checking")).toBe("")
   })
-  it("keeps the Go to sign in button outside the message, so both states have it", () => {
-    expect(read("app", "email-confirmed", "page.tsx")).toMatch(/<EmailConfirmedMessage \/>\s*<Link\s+href="\/login"/)
+  it("both states have the Go to sign in button (Task 68: rendered with the message)", async () => {
+    for (const status of ["confirmed", "expired"] as const) {
+      expect(await render(status)).toMatch(/<a[^>]*href="\/login"[^>]*>Go to sign in<\/a>/)
+    }
   })
 })
