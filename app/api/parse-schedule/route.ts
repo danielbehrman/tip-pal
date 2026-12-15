@@ -3,7 +3,8 @@ import { corsHeaders, preflight } from "@/lib/server/cors"
 import { requireUser } from "@/lib/server/auth"
 import { parseScheduleText } from "@/lib/server/parseCore"
 import { parseAllowed } from "@/lib/server/rateLimit"
-import { AI_CONSENT_VERSION } from "@/lib/consent"
+import { aiConsentGranted } from "@/lib/server/consentGate"
+import { CONSENT_REQUIRED_CODE } from "@/lib/parseClient"
 
 // D10: this route never logs or stores the text it receives. Error responses
 // never echo it. Only the rebuilt schedule (pickSchedule) is returned.
@@ -21,6 +22,13 @@ export async function POST(req: NextRequest) {
   const auth = await requireUser(req.headers.get("authorization"))
   if (!auth.ok) return fail(auth.status, auth.error)
 
+  // D8, Task 64: the AI is used only with a "granted" answer to the current consent
+  // text, stored for this account. Checked before the body is read, whatever the
+  // client sends; the refusal carries no text and nothing is logged.
+  if (!(await aiConsentGranted(auth.admin, auth.userId))) {
+    return NextResponse.json({ error: "AI consent required", code: CONSENT_REQUIRED_CODE }, { status: 403, headers: cors })
+  }
+
   let body: { text?: unknown }
   try {
     body = await req.json()
@@ -30,16 +38,6 @@ export async function POST(req: NextRequest) {
   const text = body.text
   if (typeof text !== "string" || text.trim() === "") return fail(400, "text is required")
   if (text.length > MAX_PARSE_CHARS) return fail(413, "Plan text is too long")
-
-  // D8: the AI is used only with a "granted" answer to the current consent text.
-  const { data: consent, error: consentError } = await auth.admin
-    .from("profiles")
-    .select("ai_consent, ai_consent_version")
-    .eq("id", auth.userId)
-    .single()
-  if (consentError || consent?.ai_consent !== "granted" || consent?.ai_consent_version !== AI_CONSENT_VERSION) {
-    return fail(403, "AI consent required")
-  }
 
   // D3: rate limit per user.
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()

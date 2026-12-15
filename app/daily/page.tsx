@@ -13,8 +13,6 @@ import {
   fetchFliesToAppointments,
   fetchFamilyName,
   fetchOnboarded,
-  fetchAiConsent,
-  recordAiConsent,
   fetchFoodGroups,
   fetchVisitNumber,
   saveTimezone,
@@ -34,8 +32,6 @@ import {
 import { todayDateString, addDays, formatDateOnly, getTreatmentFoodsForWeek, getGlobalPosition, getRampOverrides, positionFromIndex, MS_PER_DAY, finalizeDayRamp, countsTowardRampDay, recomputeFoodProgressFromHistory, MAX_BACK_DAYS } from "@/lib/schedule"
 import DailyView from "@/components/DailyView"
 import Link from "next/link"
-import ConfirmSheet from "@/components/ui/ConfirmSheet"
-import { AI_CONSENT_TEXT, AI_CONSENT_TITLE, AI_CONSENT_VERSION, shouldPromptOnToday } from "@/lib/consent"
 
 type BannerInfo =
   | { kind: "single"; date: string; foods: string[] }
@@ -45,9 +41,7 @@ type BannerInfo =
 export default function DailyPage() {
   const router = useRouter()
   const [schedule, setSchedule] = useState<ParsedSchedule | null>(null)
-  // D8: existing users with no answer on the current consent text are asked once here.
-  const [askConsent, setAskConsent] = useState(false)
-  const [savingConsent, setSavingConsent] = useState(false)
+  // Task 64: AI consent is asked when a parse starts (components/PlanParser.tsx), not on Today.
   const [doseState, setDoseState] = useState<DoseState | null>(null)
   const [hydrated, setHydrated] = useState(false)
   const [appointmentDate, setAppointmentDate] = useState<string | null>(null)
@@ -407,25 +401,6 @@ export default function DailyPage() {
     saveRecommendedGiven(updated).catch(() => {})
   }
 
-  useEffect(() => {
-    if (!schedule) return
-    let cancelled = false
-    // A read failure (for example before the consent columns exist) asks nothing.
-    fetchAiConsent().then(rec => { if (!cancelled) setAskConsent(shouldPromptOnToday(rec)) }, () => {})
-    return () => { cancelled = true }
-  }, [schedule])
-
-  async function answerConsent(choice: "granted" | "declined") {
-    setSavingConsent(true)
-    try {
-      await recordAiConsent(choice, AI_CONSENT_VERSION)
-    } catch {
-      // Not saved: ask again next time Today opens. The app stays usable either way.
-    }
-    setSavingConsent(false)
-    setAskConsent(false)
-  }
-
   if (!schedule || !doseState || !treatmentAnchor) return null
 
   const isAppointmentDay = !!appointmentDate && appointmentDate === todayDateString()
@@ -463,17 +438,6 @@ export default function DailyPage() {
         Privacy policy
       </Link>
     </p>
-    {askConsent && (
-      <ConfirmSheet
-        message={AI_CONSENT_TITLE}
-        detail={`${AI_CONSENT_TEXT} Tip Pal works either way.`}
-        confirmLabel="Allow"
-        cancelLabel="Not now"
-        busy={savingConsent}
-        onConfirm={() => answerConsent("granted")}
-        onCancel={() => answerConsent("declined")}
-      />
-    )}
     </>
   )
 }

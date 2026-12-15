@@ -90,7 +90,8 @@ describe("routes: sign-in, family from the token, no logging", () => {
   const del = read("lib/server/deleteAccount.ts")
   it("parse needs sign-in, consent, a rate check and a size cap, and returns only pickSchedule output", () => {
     expect(parse).toMatch(/requireUser\(req\.headers\.get\("authorization"\)\)/)
-    expect(parse).toMatch(/ai_consent_version !== AI_CONSENT_VERSION/)
+    expect(parse).toMatch(/if \(!\(await aiConsentGranted\(auth\.admin, auth\.userId\)\)\)/)
+    expect(read("lib/server/consentGate.ts")).toMatch(/data\?\.ai_consent_version === AI_CONSENT_VERSION/)
     expect(parse).toMatch(/parseAllowed\(/)
     expect(parse).toMatch(/text\.length > MAX_PARSE_CHARS/)
     expect(parse).toMatch(/parseScheduleText\(text, apiKey\)/)

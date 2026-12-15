@@ -78,10 +78,8 @@ describe("Today: onboarding without a name, consent re-prompt, privacy link", ()
     expect(daily).not.toMatch(/if \(!name\) \{/)
     expect(daily).toMatch(/fetchOnboarded\(\)\.catch\(\(\) => true\)/)
   })
-  it("existing users without a current answer are asked once, and either answer is stored", () => {
-    expect(daily).toMatch(/setAskConsent\(shouldPromptOnToday\(rec\)\)/)
-    expect(daily).toMatch(/recordAiConsent\(choice, AI_CONSENT_VERSION\)/)
-    expect(daily).toMatch(/onCancel=\{\(\) => answerConsent\("declined"\)\}/)
+  it("Task 64: Today no longer asks for AI consent (the first parse does)", () => {
+    expect(daily).not.toMatch(/AiConsent|AI_CONSENT|askConsent/)
   })
   it("links the privacy policy", () => {
     expect(daily).toMatch(/<Link href="\/privacy"/)

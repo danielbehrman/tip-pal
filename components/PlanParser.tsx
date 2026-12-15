@@ -1,18 +1,23 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import ConfirmSheet from "@/components/ui/ConfirmSheet"
 import { filterPlanText } from "@/lib/planFilter"
 import { sendParse, PASTE_INSTRUCTIONS } from "@/lib/parseClient"
 import { getAccessToken, fetchAiConsent, recordAiConsent } from "@/lib/supabase"
-import { AI_CONSENT_TEXT, AI_CONSENT_TITLE, AI_CONSENT_VERSION, consentAllowsParse } from "@/lib/consent"
+import { AI_CONSENT_ACCEPT_LABEL, AI_CONSENT_LEAD, AI_CONSENT_MANUAL_LABEL, AI_CONSENT_TEXT, AI_CONSENT_VERSION, consentAllowsParse } from "@/lib/consent"
 import type { ParsedSchedule } from "@/lib/types"
 
 // D6, D7, D8, D10, D11: the one paste-and-parse step, used by setup, New Cycle and
 // Re-parse. The pasted text lives only in this component's state: it is never
 // saved, logged or sent anywhere except as the previewed, filtered text.
+// Task 64: AI consent is asked here, when the paste screen opens, by anyone without
+// a recorded yes. Nothing is pasted, read or sent before the answer. Yes is
+// recorded (record_ai_consent, same columns and value sign-up used); "Enter foods by
+// hand" records nothing and goes to manual entry, so the next parse asks again.
+// Send checks again, and a consent_required refusal from the server reopens the sheet.
 
-type Step = "paste" | "preview" | "no-sections" | "sending" | "error" | "declined"
+type Step = "consent-check" | "paste" | "preview" | "no-sections" | "sending" | "error"
 
 interface PlanParserProps {
   heading: string
@@ -24,12 +29,21 @@ interface PlanParserProps {
 }
 
 export default function PlanParser({ heading, knownNames, onParsed, onManual, manualLabel = "Enter foods by hand instead" }: PlanParserProps) {
-  const [step, setStep] = useState<Step>("paste")
+  const [step, setStep] = useState<Step>("consent-check")
   const [raw, setRaw] = useState("")
   const [preview, setPreview] = useState<{ text: string; dropped: number } | null>(null)
   const [error, setError] = useState("")
   const [askingConsent, setAskingConsent] = useState(false)
   const [savingConsent, setSavingConsent] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    fetchAiConsent().then(
+      rec => { if (!cancelled) consentAllowsParse(rec) ? setStep("paste") : setAskingConsent(true) },
+      () => { if (!cancelled) setAskingConsent(true) },
+    )
+    return () => { cancelled = true }
+  }, [])
 
   function handleCheck() {
     const r = filterPlanText(raw, { knownNames })
@@ -62,6 +76,7 @@ export default function PlanParser({ heading, knownNames, onParsed, onManual, ma
       return
     }
     const result = await sendParse(preview.text, token)
+    if (!result.ok && result.consentRequired) { setStep("preview"); setAskingConsent(true); return }
     if (!result.ok) { setError(result.message); setStep("error"); return }
     // D10: drop the pasted text as soon as it has done its job.
     setRaw("")
@@ -69,10 +84,10 @@ export default function PlanParser({ heading, knownNames, onParsed, onManual, ma
     onParsed(result.schedule)
   }
 
-  async function answerConsent(choice: "granted" | "declined") {
+  async function acceptConsent() {
     setSavingConsent(true)
     try {
-      await recordAiConsent(choice, AI_CONSENT_VERSION)
+      await recordAiConsent("granted", AI_CONSENT_VERSION)
     } catch {
       setSavingConsent(false)
       setAskingConsent(false)
@@ -82,8 +97,18 @@ export default function PlanParser({ heading, knownNames, onParsed, onManual, ma
     }
     setSavingConsent(false)
     setAskingConsent(false)
-    if (choice === "granted") await send()
-    else setStep("declined")
+    // Asked at Send (or refused by the server): send the previewed text now.
+    // Asked when the screen opened: go on to the paste screen.
+    if (preview && step !== "consent-check") await send()
+    else setStep("paste")
+  }
+
+  /** "Enter foods by hand": records nothing, sends nothing. */
+  function declineConsent() {
+    setAskingConsent(false)
+    setRaw("")
+    setPreview(null)
+    onManual()
   }
 
   const manualButton = (
@@ -152,7 +177,7 @@ export default function PlanParser({ heading, knownNames, onParsed, onManual, ma
         </>
       )}
 
-      {(step === "preview" || step === "sending" || step === "declined") && preview && (
+      {(step === "preview" || step === "sending") && preview && (
         <>
           <p className="text-base font-semibold" style={{ color: "var(--color-text-primary)" }}>
             This is exactly what will be sent
@@ -168,30 +193,7 @@ export default function PlanParser({ heading, knownNames, onParsed, onManual, ma
           >
             {preview.text}
           </pre>
-          {step === "declined" ? (
-            <>
-              <p className="text-sm" role="status" style={{ color: "var(--color-text-primary)" }}>
-                AI parsing is off, so nothing was sent. You can enter foods by hand, or tap Send to be asked again.
-              </p>
-              <div className="flex gap-3">
-                <button
-                  className="flex-1 min-h-[44px] py-3 rounded-xl text-base font-semibold text-white"
-                  style={{ background: "var(--color-primary-mid)" }}
-                  onClick={handleSend}
-                >
-                  Send
-                </button>
-                <button
-                  className="flex-1 min-h-[44px] py-3 rounded-xl text-base font-semibold"
-                  style={{ background: "var(--color-primary-border)", color: "var(--color-text-primary)" }}
-                  onClick={() => setStep("paste")}
-                >
-                  Cancel
-                </button>
-              </div>
-              {manualButton}
-            </>
-          ) : step === "sending" ? (
+          {step === "sending" ? (
             <p className="text-center text-sm py-3" role="status" style={{ color: "var(--color-text-secondary)" }}>
               Reading your plan…
             </p>
@@ -232,13 +234,13 @@ export default function PlanParser({ heading, knownNames, onParsed, onManual, ma
 
       {askingConsent && (
         <ConfirmSheet
-          message={AI_CONSENT_TITLE}
+          message={AI_CONSENT_LEAD}
           detail={AI_CONSENT_TEXT}
-          confirmLabel="Allow"
-          cancelLabel="Not now"
+          confirmLabel={AI_CONSENT_ACCEPT_LABEL}
+          cancelLabel={AI_CONSENT_MANUAL_LABEL}
           busy={savingConsent}
-          onConfirm={() => answerConsent("granted")}
-          onCancel={() => answerConsent("declined")}
+          onConfirm={acceptConsent}
+          onCancel={declineConsent}
         />
       )}
     </div>

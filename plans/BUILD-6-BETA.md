@@ -35,7 +35,7 @@ No push, no merge to origin, no production database or storage changes, no deplo
 11. On-device filter: line based. It keeps lines under recognised food, medication and next-visit headers (daily, maintenance, weekly, "N / Week" and variants, treatment, escalation, recommended, medication), plus any next-visit or next-appointment line. Everything else is dropped. Identifiers harvested from labelled fields anywhere in the note (patient, name, DOB, MRN, record, ID, address, phone, provider, physician, signed by) are removed from kept lines, along with phone numbers, emails, long digit runs, street addresses, ZIP codes, "Dr." names and names with credentials. Dates are removed except on next-visit or appointment lines. Long narrative lines with no number are dropped. No recognised section: error, nothing sent, manual entry offered. The server keeps its existing strip pass as a second layer.
 12. The child's name stored in the app (if any) is also removed from the outgoing text.
 13. Preview: a read-only box shows exactly the text that will be sent and how many lines were left out, with Send and Cancel.
-14. AI consent: one versioned text in `lib/consent.ts` naming Anthropic. Sign-up has an unticked checkbox; the choice goes in sign-up metadata and the new-user trigger stores it with the server time. Before any parse, consent must be "granted" on the current version, or the consent sheet shows (Allow / Not now). Existing users with no record see the sheet once on Today. Declining keeps the app usable and offers manual entry. A test pins the consent text to its version, so the text cannot change without a new version.
+14. AI consent: one versioned text in `lib/consent.ts` naming Anthropic. ~~Sign-up has an unticked checkbox; the choice goes in sign-up metadata and the new-user trigger stores it with the server time.~~ Before any parse, consent must be "granted" on the current version, or the consent sheet shows. ~~Existing users with no record see the sheet once on Today.~~ **Superseded by Task 64 (2026-12-14):** consent is no longer asked at sign-up or on Today; it is asked when a parse starts (decision 50). Declining keeps the app usable and offers manual entry. A test pins the consent text to its version, so the text cannot change without a new version.
 15. Only known schedule fields are saved: the server rebuilds the AI response field by field (`pickSchedule`), dropping unknown keys and coercing types.
 16. Pasted text lives only in component state. It is never written to storage, logs or Supabase. The server never logs request bodies, and its error messages never echo the text.
 17. Manual entry: setup's "Enter foods by hand" saves an empty schedule and opens Edit Foods; Save there continues to onboarding. Edit Foods gains "Add" for daily, weekly and medications always, and for treatment foods only before onboarding is complete (adding a treatment food mid-cycle would need a starting position, which is out of scope).
@@ -56,7 +56,7 @@ No push, no merge to origin, no production database or storage changes, no deplo
 - Task 37: server routes. Files: `lib/server/auth.ts`, `lib/server/pickSchedule.ts`, `lib/server/rateLimit.ts`, `app/api/parse-schedule/route.ts`, `app/api/upload-photo/route.ts`, `app/api/delete-account/route.ts`. Tests: unit for pickSchedule, rate limit and route source checks.
 - Task 38: on-device filter. Files: `lib/planFilter.ts`, `lib/fixtures/clinicNote.ts`. Tests: fake clinic note with name, DOB, record ID, address, phone and provider names; none in the outgoing request body.
 - Task 39: PlanParser component (instructions, preview, consent gate, manual entry, auth header). Files: `components/PlanParser.tsx`, `lib/parseClient.ts`, `app/setup/page.tsx`, `components/NewCycleFlow.tsx`.
-- Task 40: consent at sign-up and on Today. Files: `lib/consent.ts`, `components/ConsentSheet.tsx`, `app/login/page.tsx`, `app/daily/page.tsx`, `lib/supabase.ts`.
+- Task 40: consent at sign-up and on Today (moved to the first parse by Task 64, 2026-12-14). Files: `lib/consent.ts`, `components/ConsentSheet.tsx`, `app/login/page.tsx`, `app/daily/page.tsx`, `lib/supabase.ts`.
 - Task 41: manual entry. Files: `app/setup/page.tsx`, `app/edit-foods/page.tsx`, `lib/manualFoods.ts`.
 - Task 42: name and photo optional and removable. Files: `app/settings/page.tsx`, `app/onboarding/page.tsx`, `lib/supabase.ts`, `lib/avatar.ts`, `app/api/send-reminders/route.ts`.
 - Task 43: Delete Account UI. Files: `app/settings/page.tsx`, `lib/supabase.ts`.
@@ -66,7 +66,7 @@ No push, no merge to origin, no production database or storage changes, no deplo
 1. Project Owner UI sign-off.
 2. DONE 2026-12-06: the Project Owner applied `supabase/migrations/20261205_privacy_hardening.sql` to production and verified it read-only. Do not apply it again. (Confirmed read-only the same day during the fix round: no `anon_read_*` policies remain, `record_ai_consent` exists and is not executable by anon.)
 3. Push main. Vercel deploys the web app and the new API routes.
-4. Confirm the production deploy is READY on the pushed commit. Smoke test on the test account only: sign in, consent sheet on Today, paste preview and Send, photo add and remove, Delete Account on a throwaway account.
+4. Confirm the production deploy is READY on the pushed commit. Smoke test on the test account only: sign in, consent sheet when the paste screen opens (Task 64), paste preview and Send, photo add and remove, Delete Account on a throwaway account.
 5. Bump CURRENT_PROJECT_VERSION to 6, `npm run build:native`, build checks, open Xcode. Project Owner archives and uploads.
 6. Optional later: enable leaked-password protection in Supabase Auth (security advisor).
 
@@ -220,3 +220,16 @@ The Settings Delete Account sheet now says "only your own sign-in and profile ar
 
 ### Task 63: deletion email matches the policy and the code (Project Owner, 2026-12-14)
 `lib/server/email.ts`: the backup sentence is removed; the last line is "If you did not ask for this, email support@behrman.dev." (from `SUPPORT_EMAIL`); both branches say "sign-in and profile", and the last-member branch says all of the family's data was deleted too. Sender unchanged (MAIL_FROM). Tests in `lib/accountDeletion.test.ts`.
+
+## AI consent at the first parse (Project Owner, 2026-12-14): Task 64
+
+### Decision
+50. AI consent moves from sign-up to the moment a parse starts. The sign-up page has no AI consent text or control; the 18-or-older check, the password hint and rule and the privacy link stay. Storage is unchanged (`profiles.ai_consent`, `ai_consent_version`, `ai_consent_at`, written by `record_ai_consent`), and so is the recorded value ("granted" with `AI_CONSENT_VERSION` "2026-12-05.1"). The text is unchanged, so the version is not bumped and existing yes answers still count. No schema change: the new-user trigger already stores no answer (null) when sign-up metadata has none.
+51. The Today consent prompt (decision 14, Task 40) is removed: with sign-up no longer asking, it would have asked every new user on Today, before any parse. (Assistant's call, needed for the goal.)
+52. "Enter foods by hand" records nothing (previously "Not now" recorded "declined"). Anyone without a current yes is asked again at the next parse, as the text says. Existing "declined" records stay and also mean "ask".
+
+### Task 64
+- `components/PlanParser.tsx` (setup, New Cycle, Re-parse): when the paste screen opens, the stored answer is read; without a current yes the sheet shows before the paste box. Sheet (existing ConfirmSheet): heading "Optional: use AI to read my plan.", the consent text under it, buttons "Use AI to read my plan" (records yes, then the paste screen; or sends the previewed text if asked at Send) and "Enter foods by hand" (records nothing, clears any text, goes to manual entry). Send still checks, and a `consent_required` refusal from the server reopens the sheet. The "AI parsing is off" declined step is removed.
+- `app/api/parse-schedule/route.ts`: the consent check (`lib/server/consentGate.ts`, `aiConsentGranted`) runs right after sign-in, before the body is read; refusal is 403 `{ error: "AI consent required", code: "consent_required" }`, no text, nothing logged. `lib/parseClient.ts` returns `consentRequired` for it.
+- Text in one place: `AI_CONSENT_LEAD` + `AI_CONSENT_TEXT` = `AI_CONSENT_PROMPT` in `lib/consent.ts`.
+- Tests: `lib/consentAtParse.test.ts`; older consent tests updated (`lib/consent.test.ts`, `lib/signUp.test.ts`, `lib/optionalChild.test.ts`, `lib/parseFlow.test.ts`, `lib/server.routes.test.ts`).

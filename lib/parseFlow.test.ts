@@ -53,15 +53,9 @@ describe("D8: consent before the first parse", () => {
     expect(parser).toMatch(/allowed = consentAllowsParse\(await fetchAiConsent\(\)\)/)
     expect(parser).toMatch(/if \(!allowed\) \{ setAskingConsent\(true\); return \}/)
   })
-  it("the sheet names Anthropic and records the answer with the text version", () => {
+  it("the sheet names Anthropic and records a yes with the text version", () => {
     expect(parser).toMatch(/detail=\{AI_CONSENT_TEXT\}/)
-    expect(parser).toMatch(/recordAiConsent\(choice, AI_CONSENT_VERSION\)/)
-  })
-  it("declining sends nothing and keeps manual entry", () => {
-    expect(parser).toMatch(/if \(choice === "granted"\) await send\(\)\s*\n\s*else setStep\("declined"\)/)
-    const block = parser.slice(parser.indexOf('step === "declined" ? ('), parser.indexOf('step === "sending" ? ('))
-    expect(block).toContain("nothing was sent")
-    expect(block).toContain("{manualButton}")
+    expect(parser).toMatch(/recordAiConsent\("granted", AI_CONSENT_VERSION\)/)
   })
 })
 

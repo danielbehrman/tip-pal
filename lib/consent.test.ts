@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest"
 import { createHash } from "crypto"
 import { readFileSync } from "fs"
 import { join } from "path"
-import { AI_CONSENT_TEXT, AI_CONSENT_VERSION, consentAllowsParse, shouldPromptOnToday } from "./consent"
+import { AI_CONSENT_TEXT, AI_CONSENT_VERSION, consentAllowsParse } from "./consent"
 import { classifySignInError, signInErrorText } from "./authMessages"
 
 describe("AI consent text and version (D8)", () => {
@@ -19,13 +19,6 @@ describe("AI consent text and version (D8)", () => {
     expect(consentAllowsParse({ choice: "declined", version: AI_CONSENT_VERSION, at: "x" })).toBe(false)
     expect(consentAllowsParse({ choice: "granted", version: "old", at: "x" })).toBe(false)
     expect(consentAllowsParse({ choice: "granted", version: AI_CONSENT_VERSION, at: "x" })).toBe(true)
-  })
-  it("existing users with no answer, or an answer to old text, are asked again", () => {
-    expect(shouldPromptOnToday(null)).toBe(true)
-    expect(shouldPromptOnToday({ choice: null, version: null, at: null })).toBe(true)
-    expect(shouldPromptOnToday({ choice: "granted", version: "old", at: "x" })).toBe(true)
-    expect(shouldPromptOnToday({ choice: "declined", version: AI_CONSENT_VERSION, at: "x" })).toBe(false)
-    expect(shouldPromptOnToday({ choice: "granted", version: AI_CONSENT_VERSION, at: "x" })).toBe(false)
   })
 })
 
@@ -47,12 +40,10 @@ describe("Task 34: sign-in messages", () => {
     expect(src).toMatch(/auth\.resend\(\{ type: "signup", email[,} ]/)
     expect(src).toMatch(/if \(!data\.session \|\| !isEmailConfirmed\(data\.user\)\) \{[\s\S]{0,120}setMode\("check-email"\)/)
   })
-  it("sign-up asks for AI consent, unticked by default, and sends choice and version", () => {
+  it("Task 64: sign-up no longer asks for AI consent or sends an answer", () => {
     const src = readFileSync(join(__dirname, "..", "app", "login", "page.tsx"), "utf8")
-    expect(src).toMatch(/useState\(false\)[^\n]*\/\/ AI consent/)
-    expect(src).toContain("signUpMetadata({ aiConsent, adultConfirmed })")
-    const helper = readFileSync(join(__dirname, "signUp.ts"), "utf8")
-    expect(helper).toMatch(/ai_consent: opts\.aiConsent \? "granted" : "declined",\s*ai_consent_version: AI_CONSENT_VERSION/)
-    expect(src).toContain("{AI_CONSENT_TEXT}")
+    expect(src).not.toMatch(/aiConsent|AI_CONSENT|ai_consent|use AI to read/i)
+    expect(src).toContain("signUpMetadata({ adultConfirmed })")
+    expect(readFileSync(join(__dirname, "signUp.ts"), "utf8")).not.toMatch(/ai_consent|AI_CONSENT_VERSION/)
   })
 })

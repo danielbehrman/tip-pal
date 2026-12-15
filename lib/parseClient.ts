@@ -6,6 +6,9 @@ import type { ParsedSchedule } from "./types"
 export const PASTE_INSTRUCTIONS =
   "Paste only the food, medication and next-visit parts of your plan. Leave out names, dates of birth, record numbers, addresses and provider details."
 
+/** The parse route's error code when the account has no "granted" AI consent (Task 64). */
+export const CONSENT_REQUIRED_CODE = "consent_required"
+
 export interface ParseRequest {
   url: string
   init: RequestInit
@@ -24,7 +27,7 @@ export function buildParseRequest(text: string, accessToken: string, apiBase: st
 
 export type ParseOutcome =
   | { ok: true; schedule: ParsedSchedule }
-  | { ok: false; message: string }
+  | { ok: false; message: string; consentRequired?: boolean }
 
 /** Plain-language message for a failed parse. Never includes the text that was sent. */
 export function parseErrorMessage(status: number, serverError?: string): string {
@@ -44,8 +47,12 @@ export async function sendParse(text: string, accessToken: string): Promise<Pars
   } catch {
     return { ok: false, message: "No connection. Check your network and try again." }
   }
-  let data: { schedule?: ParsedSchedule; error?: string } = {}
+  let data: { schedule?: ParsedSchedule; error?: string; code?: string } = {}
   try { data = await res.json() } catch {}
+  // Task 64: no consent on the server; the app shows the consent sheet.
+  if (res.status === 403 && data.code === CONSENT_REQUIRED_CODE) {
+    return { ok: false, message: parseErrorMessage(403), consentRequired: true }
+  }
   if (!res.ok || !data.schedule) return { ok: false, message: parseErrorMessage(res.status, data.error) }
   return { ok: true, schedule: data.schedule }
 }

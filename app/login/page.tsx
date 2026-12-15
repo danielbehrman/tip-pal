@@ -7,7 +7,6 @@ import Link from "next/link"
 import { getSession, getClient } from "@/lib/supabase"
 import { isEmailConfirmed } from "@/lib/emailVerified"
 import { classifySignInError, signInErrorText } from "@/lib/authMessages"
-import { AI_CONSENT_TEXT } from "@/lib/consent"
 import { signUpMetadata, ADULT_LABEL, ADULT_REQUIRED_TEXT } from "@/lib/signUp"
 import { RESEND_IDLE, ResendStatus, afterResend, cooldownSecondsLeft, resendButtonView, SPAM_FOLDER_TEXT } from "@/lib/resendCooldown"
 import { authRedirectUrl, RESET_PASSWORD_PATH, EMAIL_CONFIRMED_PATH } from "@/lib/appUrl"
@@ -23,7 +22,6 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [forgotSent, setForgotSent] = useState(false)
-  const [aiConsent, setAiConsent] = useState(false) // AI consent: unticked by default (D8)
   const [adultConfirmed, setAdultConfirmed] = useState(false) // fix round bug 6: required, unticked by default
   const [unconfirmed, setUnconfirmed] = useState(false)
   const [resend, setResend] = useState<ResendStatus>(RESEND_IDLE)
@@ -118,12 +116,12 @@ export default function LoginPage() {
     if (tooShort) { setError(tooShort); return }
     setLoading(true)
     setError(null)
-    // D8: the sign-up answer travels as metadata; the new-user trigger stores it with the server time.
-    // Bug 6: so does the 18 or older confirmation.
+    // Bug 6: the 18 or older confirmation travels as metadata. Task 64: AI consent is
+    // asked at the first parse, not here.
     const { data, error } = await getClient().auth.signUp({
       email,
       password,
-      options: { data: signUpMetadata({ aiConsent, adultConfirmed }), emailRedirectTo: authRedirectUrl(EMAIL_CONFIRMED_PATH) },
+      options: { data: signUpMetadata({ adultConfirmed }), emailRedirectTo: authRedirectUrl(EMAIL_CONFIRMED_PATH) },
     })
     if (error) {
       setError(error.message)
@@ -276,19 +274,6 @@ export default function LoginPage() {
                 style={{ width: 22, height: 22 }}
               />
               <span>{ADULT_LABEL}</span>
-            </label>
-            <label className="flex items-start gap-3 text-sm" style={{ color: "var(--color-text-primary)" }}>
-              <input
-                type="checkbox"
-                checked={aiConsent}
-                onChange={e => setAiConsent(e.target.checked)}
-                className="mt-0.5 shrink-0"
-                style={{ width: 22, height: 22 }}
-              />
-              <span>
-                <span className="font-semibold">Optional: use AI to read my plan.</span>{" "}
-                {AI_CONSENT_TEXT}
-              </span>
             </label>
             {error && (
               <p className="text-sm" style={{ color: "#dc2626" }}>{error}</p>
