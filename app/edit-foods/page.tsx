@@ -2,12 +2,13 @@
 
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
-import { ParsedSchedule, MaintenanceFood, WeeklyFood, TreatmentFood, TreatmentWeek, RecommendedFood } from "@/lib/types"
-import { getSession, fetchSchedule, saveSchedule, fetchOnboarded } from "@/lib/supabase"
+import { ParsedSchedule, MaintenanceFood, WeeklyFood, TreatmentFood, TreatmentWeek, RecommendedFood, Medication } from "@/lib/types"
+import { getSession, fetchSchedule, saveSchedule, fetchOnboarded, fetchDoseLogDaysInRange } from "@/lib/supabase"
+import { getMedicationSessions, todayDateString } from "@/lib/schedule"
 import { addToSchedule, AddInput, AddKind } from "@/lib/manualFoods"
 import { weeklyTarget, setWeeklyTarget, confirmCadence, cadenceReviewText } from "@/lib/cadence"
-import MedicationRows from "@/components/MedicationRows"
-import { medicationsProblem } from "@/lib/medicationEdit"
+import MedicationRows, { useCheckedTodayNote } from "@/components/MedicationRows"
+import { NOTE_CANCELLED_TEXT, allRows, editsNeedingNote, medCheckedToday, medicationsProblem } from "@/lib/medicationEdit"
 import { MED_TIMES_LABEL, MED_TIMES_OPTIONS, frequencyForTimes, timesForFrequency, type MedTimes } from "@/lib/medicationTimes"
 import { useUnsavedChangesGuard } from "@/components/UnsavedChanges"
 import { isDirty, snapshot } from "@/lib/unsavedChanges"
@@ -77,6 +78,11 @@ export default function EditFoodsPage() {
   const [addedName, setAddedName] = useState<string | null>(null)
   // Task 66: the schedule as last loaded or saved.
   const [savedSchedule, setSavedSchedule] = useState<string | null>(null)
+  // Task 72: medications as saved, which saved row each on-screen row is, and today's check marks.
+  const [savedMeds, setSavedMeds] = useState<Medication[]>([])
+  const [keptRows, setKeptRows] = useState<number[]>([])
+  const [checkedToday, setCheckedToday] = useState<Record<string, boolean>>({})
+  const { ask: askCheckedNote, sheet: checkedNoteSheet } = useCheckedTodayNote()
 
   useEffect(() => {
     async function load() {
@@ -88,6 +94,12 @@ export default function EditFoodsPage() {
       setOnboarded(await fetchOnboarded().catch(() => true))
       setSchedule(s)
       setSavedSchedule(snapshot(s))
+      setSavedMeds(s.medications ?? [])
+      setKeptRows(allRows(s.medications ?? []))
+      try {
+        const [today] = await fetchDoseLogDaysInRange(todayDateString(), todayDateString())
+        setCheckedToday(today?.checkedFoods ?? {})
+      } catch {}
     }
     load()
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -177,11 +189,15 @@ export default function EditFoodsPage() {
     const foodNames = [...schedule.maintenanceFoods, ...schedule.weeklyFoods, ...schedule.treatmentFoods, ...(schedule.recommendedFoods ?? [])].map(f => f.name)
     const problem = medicationsProblem(schedule.medications ?? [], foodNames)
     if (problem) { setSaveError(problem); return problem }
+    // Task 72: a note, not a block, when a medication checked today changes name or times per day.
+    if (editsNeedingNote(savedMeds, keptRows, schedule.medications ?? [], checkedToday, getMedicationSessions).length > 0 && !(await askCheckedNote())) return NOTE_CANCELLED_TEXT
     setSaving(true)
     setSaveError(null)
     try {
       await saveSchedule(schedule)
       setSavedSchedule(snapshot(schedule))
+      setSavedMeds(schedule.medications ?? [])
+      setKeptRows(allRows(schedule.medications ?? []))
       setSaved(true)
       setTimeout(() => setSaved(false), 2000)
       return null
@@ -439,11 +455,17 @@ export default function EditFoodsPage() {
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--color-text-secondary)" }}>Medications</p>
             {/* Task 71 C: every field, including times per day, and Delete. */}
-            <MedicationRows medications={schedule.medications ?? []} onChange={meds => setSchedule(prev => (prev ? { ...prev, medications: meds } : prev))} />
+            <MedicationRows
+              medications={schedule.medications ?? []}
+              onChange={meds => setSchedule(prev => (prev ? { ...prev, medications: meds } : prev))}
+              checkedTodayAt={i => keptRows[i] !== undefined && medCheckedToday(savedMeds[keptRows[i]], checkedToday)}
+              onDelete={i => setKeptRows(rows => rows.filter((_, j) => j !== i))}
+            />
           </div>
         )}
       </div>
       {unsavedSheet}
+      {checkedNoteSheet}
     </div>
   )
 }

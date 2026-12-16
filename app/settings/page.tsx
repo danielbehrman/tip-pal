@@ -7,6 +7,7 @@ import {
   getSession,
   fetchSchedule,
   saveSchedule,
+  fetchDoseLogDaysInRange,
   fetchFamilyName,
   fetchAppointmentDate,
   fetchDoseState,
@@ -39,13 +40,13 @@ import { DoseState, ParsedSchedule, FoodGroup, FoodProgress, ReactionRamp, Medic
 import GroupsManager from "@/components/GroupsManager"
 import FoodPositionStepper from "@/components/FoodPositionStepper"
 import TravelDayToggle from "@/components/TravelDayToggle"
-import { getGlobalPosition } from "@/lib/schedule"
+import { getGlobalPosition, getMedicationSessions, todayDateString } from "@/lib/schedule"
 import ConfirmSheet from "@/components/ui/ConfirmSheet"
 import { useUnsavedChangesGuard } from "@/components/UnsavedChanges"
 import { isDirty, snapshot } from "@/lib/unsavedChanges"
 import type { SettingsSaveFields } from "@/lib/settingsFields"
-import MedicationRows from "@/components/MedicationRows"
-import { medicationsProblem } from "@/lib/medicationEdit"
+import MedicationRows, { useCheckedTodayNote } from "@/components/MedicationRows"
+import { NOTE_CANCELLED_TEXT, allRows, editsNeedingNote, medCheckedToday, medicationsProblem } from "@/lib/medicationEdit"
 
 const APP_VERSION = "0.1.0"
 
@@ -102,6 +103,11 @@ export default function SettingsPage() {
   const [schedule, setSchedule] = useState<ParsedSchedule | null>(null)
   // Task 71 C: medications edited here are stored when Save is tapped.
   const [medications, setMedications] = useState<Medication[]>([])
+  // Task 72: the list as saved, which saved row each on-screen row is, and today's check marks.
+  const [savedMeds, setSavedMeds] = useState<Medication[]>([])
+  const [keptRows, setKeptRows] = useState<number[]>([])
+  const [checkedToday, setCheckedToday] = useState<Record<string, boolean>>({})
+  const { ask: askCheckedNote, sheet: checkedNoteSheet } = useCheckedTodayNote()
   const [foodGroups, setFoodGroups] = useState<FoodGroup[]>([])
   const [groupsSaved, setGroupsSaved] = useState(false)
   const groupsSavedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -157,6 +163,12 @@ export default function SettingsPage() {
         setFoodGroups(groups)
         if (sched) setSchedule(sched)
         setMedications(sched?.medications ?? [])
+        setSavedMeds(sched?.medications ?? [])
+        setKeptRows(allRows(sched?.medications ?? []))
+        try {
+          const [today] = await fetchDoseLogDaysInRange(todayDateString(), todayDateString())
+          setCheckedToday(today?.checkedFoods ?? {})
+        } catch {}
         if (vNum) setVisitNumber(vNum)
         setTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone)
         // Task 66: the same values the fields above now hold.
@@ -358,6 +370,8 @@ export default function SettingsPage() {
     const foodNames = schedule ? [...schedule.maintenanceFoods, ...schedule.weeklyFoods, ...schedule.treatmentFoods, ...(schedule.recommendedFoods ?? [])].map(f => f.name) : []
     const problem = medicationsProblem(medications, foodNames)
     if (problem) { setSaveError(problem); return problem }
+    // Task 72: a note, not a block, when a medication checked today changes name or times per day.
+    if (editsNeedingNote(savedMeds, keptRows, medications, checkedToday, getMedicationSessions).length > 0 && !(await askCheckedNote())) return NOTE_CANCELLED_TEXT
     setSaving(true)
     setSaveError(null)
     try {
@@ -376,6 +390,8 @@ export default function SettingsPage() {
         await saveSchedule(next)
         setSchedule(next)
       }
+      setSavedMeds(medications)
+      setKeptRows(allRows(medications))
       setSavedFields(snapshot(editedFields))
       setSaved(true)
       if (savedTimerRef.current) clearTimeout(savedTimerRef.current)
@@ -694,7 +710,12 @@ export default function SettingsPage() {
               Medications
             </p>
             {medications.length > 0 ? (
-              <MedicationRows medications={medications} onChange={setMedications} />
+              <MedicationRows
+                medications={medications}
+                onChange={setMedications}
+                checkedTodayAt={i => keptRows[i] !== undefined && medCheckedToday(savedMeds[keptRows[i]], checkedToday)}
+                onDelete={i => setKeptRows(rows => rows.filter((_, j) => j !== i))}
+              />
             ) : (
               <p className="text-sm" style={{ color: "var(--color-text-secondary)" }}>No medications. Add one in Edit foods &amp; doses.</p>
             )}
@@ -832,6 +853,7 @@ export default function SettingsPage() {
         </p>
       </div>
       {unsavedSheet}
+      {checkedNoteSheet}
     </div>
   )
 }

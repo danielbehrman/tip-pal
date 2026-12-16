@@ -139,16 +139,16 @@ describe("Task 71 C: edit and delete a medication", () => {
   it("Delete asks first, with Delete and Cancel", () => {
     const src = read("components", "MedicationRows.tsx")
     expect(src).toMatch(/onClick=\{\(\) => setDeleting\(i\)\}/)
-    expect(src).toMatch(/message=\{deleteMedicationText\(medications\[deleting\]\.name\)\}\s*confirmLabel="Delete"/)
-    expect(src).toContain("onConfirm={() => { onChange(removeMedicationAt(medications, deleting)); setDeleting(null) }}")
+    expect(src).toMatch(/message=\{deleteMedicationText\(medications\[deleting\]\.name\)\}\s*(detail=\{[^}]+\}\s*)?confirmLabel="Delete"/)
+    expect(src).toContain("onConfirm={() => { onChange(removeMedicationAt(medications, deleting)); onDelete?.(deleting); setDeleting(null) }}") // Task 72 adds onDelete
   })
   it("on Settings: listed with every field and Delete, stored by Save, tracked by the prompt", () => {
-    expect(settings).toContain("<MedicationRows medications={medications} onChange={setMedications} />")
+    expect(settings).toMatch(/<MedicationRows\s+medications=\{medications\}\s+onChange=\{setMedications\}/)
     expect(saveBody.indexOf("medicationsProblem(medications, foodNames)")).toBeLessThan(saveBody.indexOf("setSaving(true)"))
     expect(saveBody).toMatch(/const current = await fetchSchedule\(\)\s*if \(current && snapshot\(current\.medications \?\? \[\]\) !== snapshot\(medications\)\) \{\s*const next = \{ \.\.\.current, medications \}/)
   })
   it("on Edit Foods: the same rows, checked before saving", () => {
-    expect(editFoods).toContain("<MedicationRows medications={schedule.medications ?? []}")
+    expect(editFoods).toMatch(/<MedicationRows\s+medications=\{schedule\.medications \?\? \[\]\}/)
     const persist = editFoods.slice(editFoods.indexOf("async function persist"), editFoods.indexOf("async function handleSave"))
     expect(persist.indexOf("medicationsProblem(")).toBeLessThan(persist.indexOf("await saveSchedule(schedule)"))
   })

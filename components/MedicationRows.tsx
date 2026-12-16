@@ -3,16 +3,25 @@
 // Task 71 C: edit every field of a medication (name, dose, unit, times per day)
 // and delete it, on Settings and Edit Foods. Changes stay on screen until the
 // screen's Save; the "Save changes?" prompt counts them.
-import { useState } from "react"
+import { useRef, useState, type ReactNode } from "react"
 import type { Medication } from "../lib/types"
 import { MED_TIMES_LABEL, MED_TIMES_OPTIONS, timesForFrequency, withTimes, type MedTimes } from "../lib/medicationTimes"
-import { deleteMedicationText, removeMedicationAt, updateMedicationAt } from "../lib/medicationEdit"
+import { CHECKED_TODAY_NOTE, deleteMedicationText, removeMedicationAt, updateMedicationAt } from "../lib/medicationEdit"
 import ConfirmSheet from "./ui/ConfirmSheet"
 
 const field = "px-3 py-2 rounded-lg bg-white text-base"
 const border = { border: "0.5px solid var(--color-primary-border)", minHeight: 44 }
 
-export default function MedicationRows({ medications, onChange }: { medications: Medication[]; onChange: (next: Medication[]) => void }) {
+interface Props {
+  medications: Medication[]
+  onChange: (next: Medication[]) => void
+  /** Task 72: row i already has a check mark today. */
+  checkedTodayAt?: (index: number) => boolean
+  /** Task 72: told which row was deleted, so the screen can match rows to the saved list. */
+  onDelete?: (index: number) => void
+}
+
+export default function MedicationRows({ medications, onChange, checkedTodayAt, onDelete }: Props) {
   const [deleting, setDeleting] = useState<number | null>(null)
   return (
     <div className="bg-white rounded-xl overflow-hidden" style={{ border: "0.5px solid var(--color-primary-border)" }}>
@@ -75,11 +84,32 @@ export default function MedicationRows({ medications, onChange }: { medications:
       {deleting !== null && medications[deleting] && (
         <ConfirmSheet
           message={deleteMedicationText(medications[deleting].name)}
+          detail={checkedTodayAt?.(deleting) ? CHECKED_TODAY_NOTE : undefined}
           confirmLabel="Delete"
-          onConfirm={() => { onChange(removeMedicationAt(medications, deleting)); setDeleting(null) }}
+          onConfirm={() => { onChange(removeMedicationAt(medications, deleting)); onDelete?.(deleting); setDeleting(null) }}
           onCancel={() => setDeleting(null)}
         />
       )}
     </div>
   )
+}
+
+/**
+ * Task 72: before saving an edit that changes the name or times per day of a
+ * medication checked today, show the note. ask() resolves true for Save, false
+ * for Cancel. It informs; it never blocks the change.
+ */
+export function useCheckedTodayNote(): { ask: () => Promise<boolean>; sheet: ReactNode } {
+  const [open, setOpen] = useState(false)
+  const resolver = useRef<((go: boolean) => void) | null>(null)
+  function finish(go: boolean) {
+    setOpen(false)
+    resolver.current?.(go)
+    resolver.current = null
+  }
+  const ask = () => new Promise<boolean>(resolve => { resolver.current = resolve; setOpen(true) })
+  const sheet = open ? (
+    <ConfirmSheet message={CHECKED_TODAY_NOTE} confirmLabel="Save" cancelLabel="Cancel" onConfirm={() => finish(true)} onCancel={() => finish(false)} />
+  ) : null
+  return { ask, sheet }
 }
