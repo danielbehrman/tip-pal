@@ -2,10 +2,12 @@
 
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
-import { ParsedSchedule, MaintenanceFood, WeeklyFood, TreatmentFood, TreatmentWeek, RecommendedFood, Medication } from "@/lib/types"
+import { ParsedSchedule, MaintenanceFood, WeeklyFood, TreatmentFood, TreatmentWeek, RecommendedFood } from "@/lib/types"
 import { getSession, fetchSchedule, saveSchedule, fetchOnboarded } from "@/lib/supabase"
 import { addToSchedule, AddInput, AddKind } from "@/lib/manualFoods"
 import { weeklyTarget, setWeeklyTarget, confirmCadence, cadenceReviewText } from "@/lib/cadence"
+import MedicationRows from "@/components/MedicationRows"
+import { medicationsProblem } from "@/lib/medicationEdit"
 import { MED_TIMES_LABEL, MED_TIMES_OPTIONS, frequencyForTimes, timesForFrequency, type MedTimes } from "@/lib/medicationTimes"
 import { useUnsavedChangesGuard } from "@/components/UnsavedChanges"
 import { isDirty, snapshot } from "@/lib/unsavedChanges"
@@ -158,15 +160,6 @@ export default function EditFoodsPage() {
     })
   }
 
-  function updateMedication(index: number, patch: Partial<Medication>) {
-    setSchedule(prev => {
-      if (!prev) return prev
-      const next = [...(prev.medications ?? [])]
-      next[index] = { ...next[index], ...patch }
-      return { ...prev, medications: next }
-    })
-  }
-
   function handleAdd() {
     if (!schedule) return
     const r = addToSchedule(schedule, addInput, { allowTreatment: !onboarded })
@@ -180,6 +173,10 @@ export default function EditFoodsPage() {
   /** Saves the schedule. Returns null on success, or the error text. */
   async function persist(): Promise<string | null> {
     if (!schedule) return null
+    // Task 71 C: a medication needs a name and a dose, and names stay unique.
+    const foodNames = [...schedule.maintenanceFoods, ...schedule.weeklyFoods, ...schedule.treatmentFoods, ...(schedule.recommendedFoods ?? [])].map(f => f.name)
+    const problem = medicationsProblem(schedule.medications ?? [], foodNames)
+    if (problem) { setSaveError(problem); return problem }
     setSaving(true)
     setSaveError(null)
     try {
@@ -441,20 +438,8 @@ export default function EditFoodsPage() {
         {(schedule.medications?.length ?? 0) > 0 && (
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--color-text-secondary)" }}>Medications</p>
-            <div className="bg-white rounded-xl overflow-hidden" style={{ border: "0.5px solid var(--color-primary-border)" }}>
-              {(schedule.medications ?? []).map((med, i) => (
-                <div key={med.name}>
-                  <div className="flex items-center justify-between px-4 py-3">
-                    <span className="text-sm" style={{ color: "var(--color-text-primary)" }}>{med.name}</span>
-                    <div className="flex items-center gap-1">
-                      <TextField value={med.dose} onChange={v => updateMedication(i, { dose: v })} />
-                      <TextField value={med.unit} onChange={v => updateMedication(i, { unit: v })} width={44} />
-                    </div>
-                  </div>
-                  {i < (schedule.medications ?? []).length - 1 && <RowDivider />}
-                </div>
-              ))}
-            </div>
+            {/* Task 71 C: every field, including times per day, and Delete. */}
+            <MedicationRows medications={schedule.medications ?? []} onChange={meds => setSchedule(prev => (prev ? { ...prev, medications: meds } : prev))} />
           </div>
         )}
       </div>

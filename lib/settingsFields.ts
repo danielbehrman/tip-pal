@@ -1,12 +1,15 @@
 // Task 71 B: the Settings fields that are stored only when Save is tapped. These,
 // and only these, count as an edit for the "Save changes?" prompt. Everything
 // else on Settings saves the moment it changes and never prompts.
+import type { Medication } from "./types"
+
 export interface SettingsSaveFields {
   childName: string
   appointmentDate: string
   visitNumber: string
   morningReminder: string
   eveningReminder: string
+  medications: Medication[]
 }
 
 export const SETTINGS_SAVE_FIELDS: ReadonlyArray<keyof SettingsSaveFields> = [
@@ -15,6 +18,7 @@ export const SETTINGS_SAVE_FIELDS: ReadonlyArray<keyof SettingsSaveFields> = [
   "visitNumber",
   "morningReminder",
   "eveningReminder",
+  "medications",
 ]
 
 /**

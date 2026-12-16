@@ -125,7 +125,7 @@ describe("Task 66: wired on Settings, Edit Foods and Reaction Ramp (edit)", () =
   })
   it("Settings: the Save-button fields, saved values refreshed after a save, sign-out asks too", () => {
     const s = read("app", "settings", "page.tsx")
-    expect(s).toContain("const editedFields: SettingsSaveFields = { childName, appointmentDate, visitNumber, morningReminder, eveningReminder }") // Task 71
+    expect(s).toContain("const editedFields: SettingsSaveFields = { childName, appointmentDate, visitNumber, morningReminder, eveningReminder, medications }") // Task 71
     expect(s).toMatch(/dirty: isDirty\(savedFields, editedFields\),\s*save: saveOtherFields,/)
     expect(s).toContain("setSavedFields(snapshot(editedFields))")
     expect(s).toMatch(/function handleSignOut\(\) \{\s*requestLeave\(/)

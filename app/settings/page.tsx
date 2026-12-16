@@ -6,6 +6,7 @@ import Link from "next/link"
 import {
   getSession,
   fetchSchedule,
+  saveSchedule,
   fetchFamilyName,
   fetchAppointmentDate,
   fetchDoseState,
@@ -34,7 +35,7 @@ import {
   saveReactionRamp,
 } from "@/lib/supabase"
 import { isNative } from "@/lib/platform"
-import { DoseState, ParsedSchedule, FoodGroup, FoodProgress, ReactionRamp } from "@/lib/types"
+import { DoseState, ParsedSchedule, FoodGroup, FoodProgress, ReactionRamp, Medication } from "@/lib/types"
 import GroupsManager from "@/components/GroupsManager"
 import FoodPositionStepper from "@/components/FoodPositionStepper"
 import TravelDayToggle from "@/components/TravelDayToggle"
@@ -43,6 +44,8 @@ import ConfirmSheet from "@/components/ui/ConfirmSheet"
 import { useUnsavedChangesGuard } from "@/components/UnsavedChanges"
 import { isDirty, snapshot } from "@/lib/unsavedChanges"
 import type { SettingsSaveFields } from "@/lib/settingsFields"
+import MedicationRows from "@/components/MedicationRows"
+import { medicationsProblem } from "@/lib/medicationEdit"
 
 const APP_VERSION = "0.1.0"
 
@@ -97,6 +100,8 @@ export default function SettingsPage() {
   const travelSavedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [visitNumber, setVisitNumber] = useState<string>("")
   const [schedule, setSchedule] = useState<ParsedSchedule | null>(null)
+  // Task 71 C: medications edited here are stored when Save is tapped.
+  const [medications, setMedications] = useState<Medication[]>([])
   const [foodGroups, setFoodGroups] = useState<FoodGroup[]>([])
   const [groupsSaved, setGroupsSaved] = useState(false)
   const groupsSavedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -151,6 +156,7 @@ export default function SettingsPage() {
         }
         setFoodGroups(groups)
         if (sched) setSchedule(sched)
+        setMedications(sched?.medications ?? [])
         if (vNum) setVisitNumber(vNum)
         setTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone)
         // Task 66: the same values the fields above now hold.
@@ -160,6 +166,7 @@ export default function SettingsPage() {
           visitNumber: vNum || "",
           morningReminder: notifSettings ? notifSettings.morningReminder : "08:00",
           eveningReminder: notifSettings ? notifSettings.eveningReminder : "18:00",
+          medications: sched?.medications ?? [],
         } satisfies SettingsSaveFields))
       } catch {}
       setLoading(false)
@@ -343,10 +350,14 @@ export default function SettingsPage() {
   }
 
   // Task 71 B: every field that is stored only by Save (lib/settingsFields.ts).
-  const editedFields: SettingsSaveFields = { childName, appointmentDate, visitNumber, morningReminder, eveningReminder }
+  const editedFields: SettingsSaveFields = { childName, appointmentDate, visitNumber, morningReminder, eveningReminder, medications }
 
   /** Saves the fields the Save button covers. Returns null on success, or the error text. */
   async function saveOtherFields(): Promise<string | null> {
+    // Task 71 C: check the medications before saving anything.
+    const foodNames = schedule ? [...schedule.maintenanceFoods, ...schedule.weeklyFoods, ...schedule.treatmentFoods, ...(schedule.recommendedFoods ?? [])].map(f => f.name) : []
+    const problem = medicationsProblem(medications, foodNames)
+    if (problem) { setSaveError(problem); return problem }
     setSaving(true)
     setSaveError(null)
     try {
@@ -358,6 +369,13 @@ export default function SettingsPage() {
       }
       await saveVisitNumber(visitNumber.trim() || null)
       await saveNotificationSettings(morningReminder, eveningReminder, timezone)
+      // Task 71 C: only the medication list changes; the rest of the schedule is read fresh so nothing else is overwritten.
+      const current = await fetchSchedule()
+      if (current && snapshot(current.medications ?? []) !== snapshot(medications)) {
+        const next = { ...current, medications }
+        await saveSchedule(next)
+        setSchedule(next)
+      }
       setSavedFields(snapshot(editedFields))
       setSaved(true)
       if (savedTimerRef.current) clearTimeout(savedTimerRef.current)
@@ -668,6 +686,20 @@ export default function SettingsPage() {
             </Link>
           </div>
         </div>
+
+        {/* Task 71 C: medications, every field and Delete; stored by Save. */}
+        {schedule && (
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide mb-2" style={{ color: "var(--color-text-secondary)" }}>
+              Medications
+            </p>
+            {medications.length > 0 ? (
+              <MedicationRows medications={medications} onChange={setMedications} />
+            ) : (
+              <p className="text-sm" style={{ color: "var(--color-text-secondary)" }}>No medications. Add one in Edit foods &amp; doses.</p>
+            )}
+          </div>
+        )}
 
         {/* Notifications (non-native only) */}
         {!isNative() && (
