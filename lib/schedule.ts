@@ -243,12 +243,17 @@ export function getVisitIndex(visitNumber: string | null): number {
 
 // Maps a medication frequency string to which sessions it should appear in.
 // Defaults to morning for once-daily medications.
+// Task 71: two or more a day in any common wording ("2 per day", "2 x daily",
+// "two times a day", "2/day", "every 12 hours", "morning and evening") is both
+// sessions. Before, only "twice", "bid", "2x" and "2 times" were, so the rest
+// showed once a day, in the morning (or only the evening, for "morning and evening").
+const TWICE_WORDS = /\b(twice|bid|b\.i\.d|q12h|q 12 h|every 12 hours?)\b/
+const N_PER_DAY = /\b([2-9]|two|three|four)\s*(x|×|times?)?\s*(\/\s*day|per day|a day|each day|daily|times?|x|×)(?![a-z])/
+const MORNING_WORD = /\b(morning|am|breakfast)\b/
+const EVENING_WORD = /\b(evening|pm|night|bedtime|dinner)\b/
 export function getMedicationSessions(frequency: string): ("morning" | "evening")[] {
-  const f = frequency.toLowerCase()
-  if (
-    f.includes("twice") || f.includes("bid") ||
-    f.includes("2x") || f.includes("2 times") || f.includes("twice daily")
-  ) {
+  const f = (frequency ?? "").toLowerCase()
+  if (TWICE_WORDS.test(f) || N_PER_DAY.test(f) || (MORNING_WORD.test(f) && EVENING_WORD.test(f))) {
     return ["morning", "evening"]
   }
   if (f.includes("evening") || f.includes("pm") || f.includes("night") || f.includes("bedtime")) {

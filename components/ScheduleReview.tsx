@@ -3,6 +3,7 @@
 import { ParsedSchedule, MaintenanceFood, WeeklyFood, TreatmentFood, TreatmentWeek, RecommendedFood, Medication } from "@/lib/types"
 import FoodReviewRow from "./FoodReviewRow"
 import { cadenceLabel, cadenceReviewText } from "@/lib/cadence"
+import { MED_TIMES_LABEL, MED_TIMES_OPTIONS, timesForFrequency, withTimes, type MedTimes } from "@/lib/medicationTimes"
 
 interface ScheduleReviewProps {
   schedule: ParsedSchedule
@@ -234,12 +235,15 @@ export default function ScheduleReview({
                 />
               </div>
               <div className="flex flex-col flex-1 min-w-28">
-                <label className="text-xs text-gray-500 mb-0.5">Frequency</label>
-                <input
-                  className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm"
-                  value={med.frequency}
-                  onChange={(e) => updateMedication(i, { ...med, frequency: e.target.value })}
-                />
+                <label className="text-xs text-gray-500 mb-0.5">{MED_TIMES_LABEL}</label>
+                {/* Task 71: a fixed choice; a parsed frequency that already means the choice is kept as written. */}
+                <select
+                  className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm bg-white"
+                  value={timesForFrequency(med.frequency)}
+                  onChange={(e) => updateMedication(i, withTimes(med, e.target.value as MedTimes))}
+                >
+                  {MED_TIMES_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
               </div>
             </div>
           ))}

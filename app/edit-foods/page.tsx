@@ -6,6 +6,7 @@ import { ParsedSchedule, MaintenanceFood, WeeklyFood, TreatmentFood, TreatmentWe
 import { getSession, fetchSchedule, saveSchedule, fetchOnboarded } from "@/lib/supabase"
 import { addToSchedule, AddInput, AddKind } from "@/lib/manualFoods"
 import { weeklyTarget, setWeeklyTarget, confirmCadence, cadenceReviewText } from "@/lib/cadence"
+import { MED_TIMES_LABEL, MED_TIMES_OPTIONS, frequencyForTimes, timesForFrequency, type MedTimes } from "@/lib/medicationTimes"
 import { useUnsavedChangesGuard } from "@/components/UnsavedChanges"
 import { isDirty, snapshot } from "@/lib/unsavedChanges"
 
@@ -304,16 +305,16 @@ export default function EditFoodsPage() {
             )}
             {addInput.kind === "medication" && (
               <label className="flex flex-col gap-1 text-sm" style={{ color: "var(--color-text-primary)" }}>
-                How often
-                <input
-                  type="text"
-                  value={addInput.frequency}
-                  onChange={e => setAddInput({ ...addInput, frequency: e.target.value })}
-                  placeholder="once daily"
-                  autoComplete="off"
-                  className="w-full px-3 py-2 rounded-lg"
+                {MED_TIMES_LABEL}
+                {/* Task 71: a fixed choice, saved and shown back exactly as picked. */}
+                <select
+                  value={timesForFrequency(addInput.frequency ?? "")}
+                  onChange={e => setAddInput({ ...addInput, frequency: frequencyForTimes(e.target.value as MedTimes) })}
+                  className="w-full px-3 py-2 rounded-lg bg-white"
                   style={{ border: "0.5px solid var(--color-primary-border)", minHeight: 44 }}
-                />
+                >
+                  {MED_TIMES_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
               </label>
             )}
             {addError && <p className="text-sm" role="alert" style={{ color: "#dc2626" }}>{addError}</p>}
