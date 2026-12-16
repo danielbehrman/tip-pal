@@ -42,6 +42,7 @@ import { getGlobalPosition } from "@/lib/schedule"
 import ConfirmSheet from "@/components/ui/ConfirmSheet"
 import { useUnsavedChangesGuard } from "@/components/UnsavedChanges"
 import { isDirty, snapshot } from "@/lib/unsavedChanges"
+import type { SettingsSaveFields } from "@/lib/settingsFields"
 
 const APP_VERSION = "0.1.0"
 
@@ -159,7 +160,7 @@ export default function SettingsPage() {
           visitNumber: vNum || "",
           morningReminder: notifSettings ? notifSettings.morningReminder : "08:00",
           eveningReminder: notifSettings ? notifSettings.eveningReminder : "18:00",
-        }))
+        } satisfies SettingsSaveFields))
       } catch {}
       setLoading(false)
 
@@ -341,7 +342,8 @@ export default function SettingsPage() {
     }
   }
 
-  const editedFields = { childName, appointmentDate, visitNumber, morningReminder, eveningReminder }
+  // Task 71 B: every field that is stored only by Save (lib/settingsFields.ts).
+  const editedFields: SettingsSaveFields = { childName, appointmentDate, visitNumber, morningReminder, eveningReminder }
 
   /** Saves the fields the Save button covers. Returns null on success, or the error text. */
   async function saveOtherFields(): Promise<string | null> {
