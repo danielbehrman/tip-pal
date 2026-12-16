@@ -318,3 +318,6 @@ Not pushed, build number stays 7, no schema change, parse logic and AI prompt un
 - Save (Settings header Save, Edit Foods Save, and Save in the "Save changes?" sheet): after the medication checks, if any edit needs the note, a sheet shows it with Save and Cancel. Save goes on; Cancel saves nothing (from the "Save changes?" sheet it stays open with "Not saved.", so Discard and Keep editing remain).
 - Rows are matched to the saved list by position, with deleted rows taken out (`keptRows`), so a rename is told apart from a delete; rows added on the screen are new and never noted. A deleted medication is noted once, in the delete confirmation, not again at Save.
 - Tests: `lib/checkedTodayNote.test.ts`; `lib/settingsUnsaved.test.ts` updated for the new props.
+
+### Build 8 version bump
+- `CURRENT_PROJECT_VERSION` 7 to 8 (both configurations); `MARKETING_VERSION` stays 1.0. iOS project differences from tag `build-7`: the build number only.
