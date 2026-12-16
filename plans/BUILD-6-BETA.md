@@ -286,3 +286,25 @@ The Settings Delete Account sheet now says "only your own sign-in and profile ar
 - Mismatch message: the shared `PASSWORDS_DONT_MATCH_TEXT` in `lib/passwordRules.ts`, changed to "Passwords do not match." It was "The two passwords don't match. Type the same password in both fields.", so the reset page now shows the shorter text too (one copy, used by both).
 - The confirm value lives only in the form's state and the check; it is not sent, stored or logged.
 - Tests: `lib/signUpConfirm.test.ts`; `lib/signUpPassword.test.ts`, `lib/signUp.test.ts` and `lib/consentAtParse.test.ts` updated for the shared check.
+
+## Task 71 (Project Owner, 2026-12-15, found in TestFlight build 7): medications and the Settings unsaved changes prompt
+Not pushed, build number stays 7, no schema change, parse logic and AI prompt unchanged.
+
+### Investigation
+- Medications are stored in `schedules.parsed_data.medications` (JSON array of `{ name, dose, unit, frequency }`, `frequency` free text). They come from the parse (`lib/server/parseCore.ts` prompt, `lib/server/pickSchedule.ts` keeps `frequency` up to 60 characters) and from manual entry on Edit Foods (`lib/manualFoods.ts`, blank means "once daily"). Re-parse and New Cycle keep the current list unless the user opts in per difference (Task 53, `lib/medications.ts`).
+- Before Task 71, Settings showed no medications at all. Edit Foods (reached from Settings) showed name, dose and unit; frequency was not shown or editable and there was no delete.
+- "Times per day" path: entered as free text ("How often") on the Edit Foods add form or "Frequency" on the parse review, saved unchanged in `parsed_data`, read back only through `getMedicationSessions` (`lib/schedule.ts:246`), which decides morning, evening or both for Today, the day editor and History. It recognised only "twice", "bid", "2x" and "2 times"; "2 per day", "2 a day", "2/day", "2 x daily", "two times a day", "every 12 hours" fell through to morning only, and "morning and evening" or "AM and PM" to evening only. The saved text was right; it was read as once a day, and no screen showed the stored frequency to correct it.
+- Regression check against tag `build-6`: `lib/schedule.ts`, `lib/manualFoods.ts`, `lib/supabase.ts` and `lib/types.ts` are identical. Task 66 and Task 69 changed how Settings saves is triggered (header button, prompt) but not what `saveOtherFields` stores; not a regression.
+- Settings audit: stored only by Save were child name, next appointment, upcoming visit, morning and evening reminder (web only) — all five were already tracked by the prompt. Saved on change: photo add/remove, travel day, treatment food position, food groups, cancel reaction ramp, reminders on/off. No Save field was untracked, so the 2 to 1 problem was not a tracking gap. The missing prompt on a bottom nav tap could not be reproduced from code or tests (web and `capacitor://localhost` both resolve the nav links and open the sheet); needs the exact field and steps on the phone.
+
+### A. Times per day
+- `lib/medicationTimes.ts`: a fixed choice, "1 per day (morning)" ("once daily"), "1 per day (evening)" ("once daily in the evening"), "2 per day (morning and evening)" ("twice daily"). Used on the Edit Foods add form, the parse review (`components/ScheduleReview.tsx`) and the new medication rows. A parsed wording that already means the chosen value is kept as written.
+- `getMedicationSessions` also reads two or more a day in common wordings as morning and evening (three or more a day is shown as both sessions; Today has two).
+
+### B. Settings fields tracked by the prompt
+- `lib/settingsFields.ts` lists the fields stored only by Save (`SettingsSaveFields`); `editedFields` and the loaded snapshot use that type, so a new Save field cannot be left out of the prompt. Medications are added by C.
+
+### C. Edit and delete medications
+- `components/MedicationRows.tsx`: name, dose, unit, times per day and Delete for each medication, on Settings (new Medications section) and Edit Foods. Delete asks "Delete [name]? This removes it from your schedule." with Delete and Cancel. Changes need Save on both screens and count for the prompt. Save checks every medication has a name and a dose and that names are unique across the plan. Settings reads the schedule fresh at Save and changes only the medication list.
+- Dose history: `dose_log` rows are never changed. Rows created since 2026-09-16 keep the schedule from their first check (`schedule_snapshot`), so past days, and today once anything is checked, still count the old list. Older rows without a snapshot are judged against the current schedule, so after an edit or delete their History status can change (for example a deleted medication no longer counts). Check marks are keyed by name and session (`morning-med-Name`), so a rename or a move from 2 to 1 per day leaves today's old check marks unused.
+- Reminders: per session (morning and evening times), not per medication, web push only. Editing or deleting a medication does not change them.
